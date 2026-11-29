@@ -16,6 +16,10 @@ flowchart LR
   CQ --> CR[Fixed NOAA URL or archived text]
   CR --> CV[Annual identity, units and schema validation]
   CV --> CE[Separate staged climate archive]
+  CLI --> CI[Read-only NOAA archive reader]
+  CI --> IR[Exact annual rows and source lineage]
+  IR --> IC[Optional same-query revision comparison]
+  IC --> IT[Bounded JSON or text report]
 ```
 
 | Boundary | Responsibility | Code |
@@ -39,6 +43,8 @@ These World Bank functions remain in a small core module because they implement 
 `study.py` combines three explicitly selected, matching indicator archives into a [worked output-and-energy comparison](OUTPUT_ENERGY_STUDY.md). It retains all original cells and calculates GDP/population with an isolated 28-significant-digit Decimal context. Missing operands and zero population have explicit reasons; unsupported domains or numeric ranges fail the export. Renewable missingness does not suppress a valid GDP-per-person calculation. Per-year coverage and embedded raw inputs make the selected sample and reproduction path explicit. No statistical inference is performed.
 
 `climate.py` implements the separate [NOAA annual global CO₂ contract](CLIMATE.md). A `ClimateQuery` selects years, a bounded snapshot retains the full source text, and the parser validates the reviewed header and annual columns before exporting exact tokens. Offline use reconstructs values and metadata from checksum-verified raw text with the original retrieval time. It reuses bounded-file, hash and path-preservation helpers but does not widen the World Bank transport, registry, archive schema or country joins. Its spatial scope is global marine surface.
+
+`climate_inspection.py` uses the climate adapter's shared read-only reconstruction to inspect and compare NOAA archives. The query and original manifest hash come from one manifest read. Both selected and baseline reports retain complete query rows and metadata reconstructed from verified raw bytes; stored CSV and summary fields are not evidence. Exact decimal equality distinguishes numerical changes from representation changes independently for means and reported uncertainty. Full raw headers and lineage are compared separately from requested annual rows. `climate_inspection_text.py` renders complete ASCII-safe detail, with the same 5,000,000-byte bound as JSON. See the [NOAA inspection contract](CLIMATE_INSPECTION.md).
 
 ## What is trusted
 
@@ -95,6 +101,8 @@ The installed check also inspects an archived replay, compares the revised synth
 The worked-study check reproduces the licensed six-country example and then replays from its embedded inputs, checking exact CSV/summary bytes, output hashes, version, coverage and overwrite refusal. Source and installed journeys both retain the later years with missing renewable observations. Synthetic tests cover zero population, exact decimal rounding, hostile ambient contexts, invalid domains, numeric bounds and output preservation.
 
 The NOAA installed check reproduces the attributed seven-year archive, including the absent 2026 annual row, then replays the newly created archive. It checks exact CSV bytes, reported uncertainty, spatial scope, units, source retrieval lineage, version and overwrite refusal. Module and CLI acceptance cover schema drift, source bounds, changed query/hash/origin, transport failures and input preservation. Truncation regressions exercise real HTTP response parsing, including a short body that otherwise ends at a valid annual-row boundary.
+
+NOAA inspection checks separate mean and uncertainty revisions, representation-only changes, availability transitions, source metadata and raw-file changes. Both complete ledgers and all source strings are retained in bounded ASCII-safe reports. Guarded CLI tests reject network activity, writable files and derived CSV reads; installed checks compare module and console reports and exercise a clearly synthetic uncertainty revision without changing the historical NOAA example.
 
 Quality checks cover mixed-status gap runs and their positions, exact boundary comparisons, zero preservation, source flags, reconciled counts, complete row retention and bounded literal output. The installed check audits both the synthetic population fixture and the retained real renewable archive, comparing module and console entry points outside the checkout. Independent CLI checks verify no archive/cache writes or network access, rejection of corrupt or incompatible inputs, and clean handling of failed stdout streams.
 

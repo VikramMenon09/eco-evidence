@@ -166,6 +166,16 @@ python3 -m eco_evidence climate --start-year 2020 --end-year 2026 \
 
 The example retains six reported annual means and uncertainties, plus an explicit `not_returned` row for 2026. Values are dry-air mole fractions in ppm. They describe the global marine-surface background, not national emissions or a business's carbon footprint. This separate archive format cannot be passed to the World Bank `panel`, `inspect` or `study` commands. See the [climate guide](docs/CLIMATE.md) for exact fields, source revisions, transport limits and [NOAA attribution](examples/noaa-global-co2/ATTRIBUTION.md).
 
+Version 0.7.0 adds a separate offline inspection command for NOAA archives:
+
+```sh
+python3 -m eco_evidence climate-inspect --bundle examples/noaa-global-co2
+python3 -m eco_evidence climate-inspect --bundle runs/noaa-replay \
+  --baseline examples/noaa-global-co2 --format json
+```
+
+Run the replay command above before the second example. A replay should have no changed observations. To review a new source vintage, compare two archives fetched with the same year query. Reports preserve every requested year and distinguish numerical changes in the mean or reported uncertainty, decimal-format changes, and availability changes. Source headers, creation labels and retrieval times are compared separately; the baseline selects direction without asserting which archive is newer. See the [NOAA inspection guide](docs/CLIMATE_INSPECTION.md) for the full report and its interpretation limits.
+
 ## World Bank validation and failure behavior
 
 - Select one reviewed indicator and 1–20 distinct three-letter World Bank country/economy codes. The CLI normalizes letter case. Official country metadata must recognize every code; regional and income aggregates are excluded in this MVP.

@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -246,9 +247,65 @@ def main():
         refused = run(climate_arguments, expected=2)
         if refused.stdout or "Output already exists" not in refused.stderr or original != snapshot():
             raise RuntimeError("NOAA climate overwrite refusal did not preserve earlier research.")
+
+        inspection_arguments = ["climate-inspect", "--bundle", str(climate),
+                                "--baseline", str(climate_example)]
+        noaa_json = run([*inspection_arguments, "--format", "json"]).stdout
+        noaa_text = run(inspection_arguments).stdout
+        noaa_report = json.loads(noaa_json)
+        if (noaa_report["tool_version"] != installed_version
+                or noaa_report["bundle"]["counts"] != {"available": 6, "not_returned": 1}
+                or noaa_report["bundle"]["row_count"] != 7
+                or noaa_report["comparison"]["changed_row_count"] != 0
+                or noaa_report["comparison"]["metadata_changes"]
+                or noaa_report["comparison"]["raw_source_changes"]
+                or not noaa_text.isascii()):
+            raise RuntimeError("Installed NOAA inspection lost rows or treated replay as a source revision.")
+        for row, expected in zip(noaa_report["bundle"]["rows"], climate_rows, strict=True):
+            if any(str(row[key]) != value for key, value in expected.items()):
+                raise RuntimeError("Installed inspection disagrees with independently checked NOAA replay rows.")
+        for output_format, expected_report in (("json", noaa_json), ("text", noaa_text)):
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *inspection_arguments, "--format", output_format],
+                cwd=directory, env=environment, text=True, capture_output=True, timeout=30,
+            )
+            if module.returncode != 0 or module.stdout != expected_report or module.stderr:
+                raise RuntimeError("Installed NOAA inspection module and console reports disagree.")
+        if original != snapshot():
+            raise RuntimeError("NOAA inspection changed the input archives.")
+
+        # Derived test copies are explicitly synthetic, never official source vintages.
+        synthetic_paths = [Path(directory) / name for name in ("synthetic-noaa-base", "synthetic-noaa-revised")]
+        for index, path in enumerate(synthetic_paths):
+            shutil.copytree(climate, path)
+            raw_path = path / "raw/co2_annmean_gl.txt"
+            body = b"# Synthetic revision test; values are not official NOAA observations.\n" + raw_path.read_bytes()
+            if index:
+                body = b"".join(b"2020 412.4400 0.08\n" if line.split()[:1] == [b"2020"] else line
+                                for line in body.splitlines(keepends=True))
+            raw_path.write_bytes(body)
+            manifest_path = path / "provenance.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest["data_origin"] = "synthetic_fixture"
+            manifest["raw_sources"][0]["sha256"] = hashlib.sha256(body).hexdigest()
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            (path / "data.csv").unlink()
+        original = snapshot()
+        revision = json.loads(run(["climate-inspect", "--bundle", str(synthetic_paths[1]),
+                                   "--baseline", str(synthetic_paths[0]), "--format", "json"]).stdout)
+        comparison = revision["comparison"]
+        if (revision["bundle"]["data_origin"] != "synthetic_fixture"
+                or comparison["changed_row_count"] != 1
+                or comparison["numeric_value_change_counts"] != {"co2_mean": 0, "co2_uncertainty": 1}
+                or comparison["representation_change_counts"] != {"co2_mean": 1, "co2_uncertainty": 0}
+                or comparison["source_file_creation_changed"] or comparison["chronology_inferred"]):
+            raise RuntimeError("Installed NOAA comparison confused uncertainty, representation or source chronology.")
+        refused = run(["climate-inspect", "--bundle", str(climate), "--baseline", str(synthetic_paths[0])], expected=2)
+        if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("NOAA comparison changed archives or accepted mixed synthetic and source origins.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, inspect, quality, study, climate, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, inspect, quality, study, climate, climate-inspect, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

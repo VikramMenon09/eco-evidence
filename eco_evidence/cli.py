@@ -8,6 +8,8 @@ import sys
 
 from . import __version__
 from .climate import ClimateQuery, export_climate
+from .climate_inspection import inspect_climate_bundle
+from .climate_inspection_text import render_climate_inspection_text
 from .core import BundleReader, EvidenceError, NetworkReader, Query, export_bundle
 from .inspection import inspect_bundle, render_text
 from .panel import export_panel
@@ -44,6 +46,14 @@ def main(argv=None):
                          help="Replay a NOAA climate bundle with the same years, with no network requests")
     climate.add_argument("--timeout", type=float, default=15,
                          help="Blocking network-operation timeout in seconds (1–30); one fresh request, no cache")
+    climate_inspect = commands.add_parser(
+        "climate-inspect", help="Inspect NOAA archives and compare annual means and uncertainty offline.")
+    climate_inspect.add_argument("--bundle", type=Path, required=True,
+                                 help="NOAA annual global CO2 archive to inspect")
+    climate_inspect.add_argument("--baseline", type=Path,
+                                 help="Reference archive with the same year query and origin; chronology is not inferred")
+    climate_inspect.add_argument("--format", choices=("text", "json"), default="text",
+                                 help="Complete report on stdout (default: text); no network or archive writes")
     fetch = commands.add_parser("fetch", help="Fetch one indicator, or replay an archived query offline.")
     fetch.add_argument("--indicator", required=True, help="Registry alias or World Bank indicator code")
     fetch.add_argument("--countries", required=True, help="Comma-separated ISO3-style World Bank economy codes, e.g. USA,IND")
@@ -81,6 +91,12 @@ def main(argv=None):
             print(f"{item.alias:12} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
         return 0
     try:
+        if args.command == "climate-inspect":
+            report = inspect_climate_bundle(args.bundle, args.baseline)
+            text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
+                    if args.format == "json" else render_climate_inspection_text(report))
+            _write_report_stdout(text.encode("ascii"))
+            return 0
         if args.command == "quality":
             report = quality_bundle(args.bundle)
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"

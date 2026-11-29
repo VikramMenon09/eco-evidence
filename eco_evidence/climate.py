@@ -241,7 +241,8 @@ def _parse_source(snapshot):
     return observations, source
 
 
-def _read_offline(directory, query):
+def _read_offline(directory, query=None):
+    """Verify one manifest snapshot; an optional query constrains replay."""
     try:
         directory = Path(directory).resolve()
         manifest_bytes = read_bounded_file(directory / "provenance.json", MAX_MANIFEST_BYTES)
@@ -253,7 +254,7 @@ def _read_offline(directory, query):
         if not isinstance(saved_query, dict) or set(saved_query) != {"series", "start_year", "end_year"} or saved_query["series"] != SERIES:
             raise ValueError("invalid canonical climate query")
         archived_query = ClimateQuery(saved_query["start_year"], saved_query["end_year"])
-        if archived_query != query:
+        if query is not None and archived_query != query:
             raise ValueError("query mismatch")
         sources = manifest["raw_sources"]
         if not isinstance(sources, list) or len(sources) != 1 or not isinstance(sources[0], dict):
@@ -272,9 +273,34 @@ def _read_offline(directory, query):
         if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum) or digest(body) != checksum:
             raise ValueError("source checksum mismatch")
         snapshot = ClimateSnapshot(source["url"], body, source["retrieved_at"], manifest["data_origin"])
-        return directory, snapshot, digest(manifest_bytes)
+        return directory, archived_query, snapshot, digest(manifest_bytes)
     except (KeyError, ValueError, OSError, TypeError, RecursionError, RuntimeError) as exc:
         raise EvidenceError("Offline climate bundle failed verification; query, origin, source URL and raw hashes must match.") from exc
+
+
+def _reconstruct_rows(query, snapshot):
+    """Apply the same strict full-source parser and requested-year grid everywhere."""
+    observations, source = _parse_source(snapshot)
+    rows = []
+    for year in range(query.start_year, query.end_year + 1):
+        mean, uncertainty = observations.get(year, ("", ""))
+        rows.append({"year": year, "co2_mean": mean, "co2_uncertainty": uncertainty,
+                     "unit": UNIT, "status": "available" if year in observations else "not_returned",
+                     "spatial_scope": SPATIAL_SCOPE, "data_origin": snapshot.origin})
+    return rows, source
+
+
+def read_climate_bundle(directory):
+    """Reconstruct a verified NOAA archive without reading data.csv or writing.
+
+    Query validation and the manifest hash use the same single byte snapshot.
+    Source metadata and requested rows come only from the checksum-verified raw
+    text; a supplied origin label is retained, not independently authenticated.
+    """
+    directory, query, snapshot, manifest_hash = _read_offline(directory)
+    rows, source = _reconstruct_rows(query, snapshot)
+    return {"directory": directory, "query": query, "snapshot": snapshot,
+            "rows": rows, "source": source, "original_manifest_sha256": manifest_hash}
 
 
 def _manifest_bytes(value):
@@ -298,18 +324,12 @@ def export_climate(query, output, *, offline=None, timeout=15):
         raise EvidenceError("Output already exists; choose a new directory to preserve earlier evidence.")
     original_manifest_sha256 = None
     if offline is not None:
-        directory, snapshot, original_manifest_sha256 = _read_offline(offline, query)
+        directory, _, snapshot, original_manifest_sha256 = _read_offline(offline, query)
         if _output_is_inside_input(resolved_output, [directory]):
             raise EvidenceError("Climate output must be outside the input archive to preserve earlier evidence.")
     else:
         snapshot = _fetch_snapshot(timeout)
-    observations, source = _parse_source(snapshot)
-    rows = []
-    for year in range(query.start_year, query.end_year + 1):
-        mean, uncertainty = observations.get(year, ("", ""))
-        rows.append({"year": year, "co2_mean": mean, "co2_uncertainty": uncertainty,
-                     "unit": UNIT, "status": "available" if year in observations else "not_returned",
-                     "spatial_scope": SPATIAL_SCOPE, "data_origin": snapshot.origin})
+    rows, source = _reconstruct_rows(query, snapshot)
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()

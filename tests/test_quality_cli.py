@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 
+from eco_evidence import __version__
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples/synthetic-population"
@@ -61,7 +63,7 @@ class QualityCLITests(unittest.TestCase):
         self.assertIn(b"SP.POP.TOTL", default.stdout)
         self.assertIn(b"leading", default.stdout)
         report = json.loads(first_json.stdout)
-        self.assertEqual(report["tool_version"], "0.6.0")
+        self.assertEqual(report["tool_version"], __version__)
         self.assertEqual(report["summary"]["counts"], {"available": 1, "missing": 1, "not_returned": 1})
         self.assertEqual(report["summary"]["zero_value_count"], 1)
         self.assertEqual(report["summary"]["flagged_row_count"], 0)

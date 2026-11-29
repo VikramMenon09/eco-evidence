@@ -22,6 +22,10 @@ python3 -m eco_evidence climate --start-year 2020 --end-year 2026 \
 
 The requested years must match the archived query exactly. The full original file remains archived, including years outside that query, but replay does not silently select a different study window. With compatible code, `data.csv` is byte-identical; the new export timestamp can differ. Original source bytes and retrieval timestamps remain unchanged. For a new vintage or query, fetch into a new directory and retain the earlier archive.
 
+## Inspect and compare archived vintages
+
+Use `python3 -m eco_evidence climate-inspect --bundle examples/noaa-global-co2` to read the source definitions, lineage and every requested annual row without a network call. Add `--baseline PATH` to compare two archives with exactly the same year query and origin. The report separates numerical mean and uncertainty changes, decimal representation changes, availability changes, source header changes and retrieval changes. Both complete row ledgers remain visible. See the [NOAA inspection contract](CLIMATE_INSPECTION.md); an archive revision is not a year-to-year atmospheric change or evidence of statistical significance.
+
 ## Meaning and limits
 
 The [NOAA product description](https://gml.noaa.gov/ccgg/trends/global.html) defines CO₂ as a dry-air mole fraction, expressed in parts per million (ppm, equivalent to micromol/mol). The [global-mean methodology](https://gml.noaa.gov/ccgg/about/global_means.html) constructs a background estimate from selected marine boundary layer sites. It uses smoothing and data extension upstream. EcoEvidence does not recompute that estimate or impute additional values.

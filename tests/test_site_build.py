@@ -1,0 +1,273 @@
+"""Public-site acceptance against the existing attributed research archives."""
+
+import csv
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from eco_evidence.climate import ClimateQuery, export_climate
+from eco_evidence.core import EvidenceError
+from eco_evidence.study import export_study
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("eco_site_builder", ROOT / "scripts/build_site.py")
+builder = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(builder)
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class SiteBuildTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="eco-site-test-")
+        self.addCleanup(temporary.cleanup)
+        self.temporary = Path(temporary.name)
+        self.root = self.temporary / "checkout"
+        for name in ("output-energy-study", "noaa-global-co2"):
+            shutil.copytree(ROOT / "examples" / name, self.root / "examples" / name)
+        (self.root / "web").mkdir()
+        for name in builder.REQUIRED_ASSETS:
+            (self.root / "web" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / "web" / name).write_text(f"Test public asset: {name}\n", encoding="utf-8")
+
+    def build(self, name="site"):
+        output = self.temporary / name
+        with patch("socket.create_connection", side_effect=AssertionError("Network forbidden")), \
+                patch("urllib.request.urlopen", side_effect=AssertionError("Network forbidden")), \
+                patch("eco_evidence.climate.open_noaa", side_effect=AssertionError("Network forbidden")):
+            receipt = builder.build_site(output, root=self.root)
+        return output, receipt, read_json(output / "data.json")
+
+    def test_exact_reconstructed_records_and_missingness_reach_the_browser(self):
+        output, receipt, data = self.build()
+        self.assertEqual(receipt["network_requests"], 0)
+        self.assertEqual((receipt["country_rows"], receipt["climate_rows"]), (30, 7))
+        self.assertEqual(data["schema_version"], 1)
+        study, climate = data["study"], data["climate"]
+        self.assertEqual(study["default_year"], 2021)
+        self.assertEqual(study["years"], [2019, 2020, 2021, 2022, 2023])
+        self.assertEqual([item["code"] for item in study["countries"]], builder.COUNTRIES)
+        self.assertEqual(sum(row["renewables_status"] == "missing" for row in study["rows"]), 12)
+        self.assertEqual(sum(row["pair_complete"] == "true" for row in study["rows"]), 18)
+        for row in study["rows"]:
+            self.assertIsInstance(row["year"], int)
+            self.assertIsInstance(row["gdp_per_person"], str)
+            self.assertEqual(row["data_origin"], "worldbank_api")
+            if row["renewables_status"] == "missing":
+                self.assertEqual(row["renewables_value"], "")
+                self.assertNotEqual(row["gdp_per_person"], "")
+        self.assertEqual(climate["rows"][-1], {
+            "year": 2026, "co2_mean": "", "co2_uncertainty": "", "unit": "ppm",
+            "status": "not_returned", "spatial_scope": "global_marine_surface", "data_origin": "noaa_gml",
+        })
+        self.assertEqual((climate["rows"][3]["co2_mean"], climate["rows"][3]["co2_uncertainty"]), ("419.35", "0.10"))
+        for section, filename, original in (
+            (study, "study.csv", self.root / "examples/output-energy-study/study.csv"),
+            (climate, "data.csv", self.root / "examples/noaa-global-co2/data.csv"),
+        ):
+            exported = (output / section["downloads"]["csv"]).read_bytes()
+            self.assertEqual(exported, original.read_bytes())
+            rows = list(csv.DictReader(io.StringIO(exported.decode("utf-8"))))
+            for row in rows:
+                row["year"] = int(row["year"])
+            self.assertEqual(section["rows"], rows)
+
+    def test_sources_retain_original_dates_definitions_providers_and_qualified_terms(self):
+        _, _, data = self.build()
+        self.assertNotIn("built_at", data)
+        for item in data["study"]["sources"]:
+            original = read_json(self.root / "examples/output-energy-study/inputs" / item["alias"] / "provenance.json")
+            self.assertEqual(item["indicator"]["source_note"], original["indicator"]["source_note"])
+            self.assertEqual(item["indicator"]["source_organization"], original["indicator"]["source_organization"])
+            self.assertEqual(item["source"]["last_updated"], "2026-11-11")
+            self.assertEqual({raw["retrieved_at"] for raw in item["raw_sources"]},
+                             {raw["retrieved_at"] for raw in original["raw_sources"]})
+            self.assertIn("no indicator-specific", item["licensing"]["scope"])
+        self.assertEqual(data["climate"]["retrieved_at"], ["2026-11-27T07:34:50Z"])
+        self.assertIn("monte carlo", data["climate"]["source"]["uncertainty_definition"])
+        self.assertEqual(data["study"]["calculation"]["precision_significant_digits"], 28)
+
+    def test_every_relative_download_exists_and_complete_zips_replay_offline(self):
+        output, _, data = self.build()
+        unpacked = self.temporary / "unpacked"
+        for key, directory in (("study", "country-study"), ("climate", "global-co2")):
+            for relative in data[key]["downloads"].values():
+                self.assertTrue(relative.startswith("downloads/"))
+                self.assertNotIn("..", Path(relative).parts)
+                self.assertTrue((output / relative).is_file())
+            with ZipFile(output / data[key]["downloads"]["bundle"]) as archive:
+                self.assertIn(directory + "/ATTRIBUTION.md", archive.namelist())
+                self.assertIn(directory + "/provenance.json", archive.namelist())
+                self.assertTrue(all(name.startswith(directory + "/") for name in archive.namelist()))
+                archive.extractall(unpacked)
+        study = unpacked / "country-study"
+        export_study(*(study / "inputs" / alias for alias in builder.ALIASES), self.temporary / "replay-study")
+        export_climate(ClimateQuery(2020, 2026), self.temporary / "replay-climate", offline=unpacked / "global-co2")
+        self.assertEqual((self.temporary / "replay-study/study.csv").read_bytes(), (output / data["study"]["downloads"]["csv"]).read_bytes())
+        self.assertEqual((self.temporary / "replay-climate/data.csv").read_bytes(), (output / data["climate"]["downloads"]["csv"]).read_bytes())
+        self.assertEqual((study / "ATTRIBUTION.md").read_bytes(), (self.root / "examples/output-energy-study/ATTRIBUTION.md").read_bytes())
+
+    def test_preexisting_derived_csvs_are_not_used_as_evidence(self):
+        expected = (self.root / "examples/output-energy-study/study.csv").read_bytes()
+        for path in self.root.glob("examples/**/data.csv"):
+            path.write_text("tampered derived file\n", encoding="utf-8")
+        (self.root / "examples/output-energy-study/study.csv").write_text("not evidence\n", encoding="utf-8")
+        output, _, data = self.build()
+        self.assertEqual((output / data["study"]["downloads"]["csv"]).read_bytes(), expected)
+        self.assertEqual(data["climate"]["rows"][0]["co2_mean"], "412.44")
+
+    def test_changed_raw_input_fails_without_publication_or_input_writes(self):
+        for relative in ("output-energy-study/inputs/gdp/raw/003.json", "noaa-global-co2/raw/co2_annmean_gl.txt"):
+            with self.subTest(archive=relative):
+                path = self.root / "examples" / relative
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                before = {str(p): p.read_bytes() for p in (self.root / "examples").rglob("*") if p.is_file()}
+                output = self.temporary / "new-parent/site"
+                with self.assertRaises(EvidenceError):
+                    builder.build_site(output, root=self.root)
+                self.assertFalse(output.parent.exists())
+                self.assertEqual(before, {str(p): p.read_bytes() for p in (self.root / "examples").rglob("*") if p.is_file()})
+                path.write_bytes(original)
+
+    def test_data_payload_is_stable_when_export_dates_change(self):
+        payloads = []
+        provenance_dates = []
+        for index, stamp in enumerate(("2026-11-30T10:00:00Z", "2026-11-30T11:00:00Z")):
+            with patch("eco_evidence.study.utc_now", return_value=stamp), \
+                    patch("eco_evidence.core.utc_now", return_value=stamp), \
+                    patch("eco_evidence.climate.utc_now", return_value=stamp):
+                output, _, data = self.build(f"site-{index}")
+            payloads.append((output / "data.json").read_bytes())
+            provenance_dates.append(read_json(output / data["study"]["downloads"]["provenance"])["created_at"])
+        self.assertEqual(payloads[0], payloads[1])
+        self.assertNotEqual(provenance_dates[0], provenance_dates[1])
+
+    def test_public_modes_are_independent_of_umask_and_archives_stay_private(self):
+        archives = self.root / "examples"
+        for path in (archives, *archives.rglob("*")):
+            path.chmod(0o700 if path.is_dir() else 0o600)
+        before = {str(path): (stat.S_IMODE(path.stat().st_mode), path.read_bytes() if path.is_file() else None)
+                  for path in (archives, *archives.rglob("*"))}
+        parent = self.temporary / "private-parent"
+        parent.mkdir(mode=0o700)
+        previous_umask = os.umask(0o077)
+        try:
+            output, _, data = self.build("private-parent/site")
+        finally:
+            os.umask(previous_umask)
+        for path in (output, *output.rglob("*")):
+            with self.subTest(published=str(path.relative_to(output))):
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755 if path.is_dir() else 0o644)
+        self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o700)
+        self.assertEqual(before, {
+            str(path): (stat.S_IMODE(path.stat().st_mode), path.read_bytes() if path.is_file() else None)
+            for path in (archives, *archives.rglob("*"))
+        })
+        # ZIP files are public downloads; reconstructed research files inside
+        # those archives were not chmodded as part of hosting preparation.
+        with ZipFile(output / data["climate"]["downloads"]["bundle"]) as archive:
+            self.assertEqual(stat.S_IMODE(archive.getinfo("global-co2/data.csv").external_attr >> 16), 0o600)
+
+    def test_no_complete_comparison_year_fails_before_publication(self):
+        directory = self.root / "examples/output-energy-study/inputs/renewables"
+        manifest_path = directory / "provenance.json"
+        manifest = read_json(manifest_path)
+        raw = next(item for item in manifest["raw_sources"]
+                   if "/country/" in item["url"] and "/indicator/" in item["url"])
+        path = directory / raw["file"]
+        payload = read_json(path)
+        # Invent an all-missing variant only within this temporary test copy.
+        # Reconstruct through the real exporter instead of mocking its summary.
+        for row in payload[1]:
+            row["value"] = None
+        content = (json.dumps(payload) + "\n").encode("utf-8")
+        path.write_bytes(content)
+        raw["sha256"] = hashlib.sha256(content).hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        before = {str(item): item.read_bytes() for item in directory.rglob("*") if item.is_file()}
+        output = self.temporary / "no-complete-year/site"
+        with self.assertRaisesRegex(EvidenceError, "at least one complete comparison year"):
+            builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
+        self.assertEqual(before, {str(item): item.read_bytes() for item in directory.rglob("*") if item.is_file()})
+
+    def test_existing_output_and_input_locations_are_protected(self):
+        output = self.temporary / "existing"
+        output.mkdir()
+        for content in (None, "Earlier research"):
+            if content:
+                (output / "notes.txt").write_text(content)
+            with self.assertRaisesRegex(EvidenceError, "already exists"):
+                builder.build_site(output, root=self.root)
+            if content:
+                self.assertEqual((output / "notes.txt").read_text(), content)
+        for protected in ("examples/new-site", "web/new-site"):
+            with self.assertRaisesRegex(EvidenceError, "outside source"):
+                builder.build_site(self.root / protected, root=self.root)
+            self.assertFalse((self.root / protected).exists())
+
+    def test_only_allowlisted_assets_are_published_and_symlinks_are_rejected(self):
+        (self.root / "web/.env").write_text("PRIVATE_EXAMPLE=not-for-publication\n")
+        (self.root / "web/notes.txt").write_text("private local notes\n")
+        output, _, _ = self.build()
+        self.assertFalse((output / ".env").exists())
+        self.assertFalse((output / "notes.txt").exists())
+        target = self.root / "web/app.js"
+        target.unlink()
+        target.symlink_to(self.root / "web/notes.txt")
+        with self.assertRaisesRegex(EvidenceError, "symbolic link"):
+            builder.build_site(self.temporary / "linked-site", root=self.root)
+
+    def test_missing_or_oversized_asset_fails_before_creating_output(self):
+        output = self.temporary / "new-parent/site"
+        for name in ("styles.css", "ui.js", "fonts/dm-sans-normal-latin.woff2", "fonts/LICENSE-DM-Sans.txt"):
+            with self.subTest(missing=name):
+                target = self.root / "web" / name
+                content = target.read_bytes()
+                target.unlink()
+                with self.assertRaises(OSError):
+                    builder.build_site(output, root=self.root)
+                self.assertFalse(output.parent.exists())
+                target.write_bytes(content)
+        target = self.root / "web/styles.css"
+        target.write_bytes(b"x" * (builder.MAX_ASSET_BYTES + 1))
+        with self.assertRaises(EvidenceError):
+            builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
+
+    def test_packaging_failure_removes_the_incomplete_site(self):
+        output = self.temporary / "new-parent/site"
+        with patch.object(builder, "_zip_directory", side_effect=OSError("simulated disk failure")):
+            with self.assertRaisesRegex(OSError, "simulated"):
+                builder.build_site(output, root=self.root)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(output.parent.glob(".site-*")), [])
+
+    def test_command_reports_failure_without_traceback_or_replacing_a_directory(self):
+        output = self.temporary / "earlier-work"
+        output.mkdir()
+        result = subprocess.run([sys.executable, str(ROOT / "scripts/build_site.py"), "--output", str(output)],
+                                cwd=self.temporary, text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Output already exists", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

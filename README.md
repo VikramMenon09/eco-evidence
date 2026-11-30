@@ -4,6 +4,12 @@ Reproducible evidence bundles for economics and environmental research. Retrieve
 
 This toolkit is a data foundation for a long-term research resource. It does not infer causality, rank countries or silently fill missing values. Its useful next contributions are documented indicator additions, source checks, validation improvements and reproducible research examples. The [engineering guide](docs/ENGINEERING.md) explains its data flow, trust boundaries, failure behavior and maintenance checks.
 
+## Explore in your browser
+
+[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
+
+The interface displays the attributed archives in this repository, not a live feed. Country context is not a company estimate or a causal finding; global atmospheric concentration is not emissions. Downloads retain exact decimal strings and complete coverage, including unavailable observations. See the [interface guide](docs/INTERFACE.md) for local preview, data lineage and scope.
+
 ## Run it
 
 Requires Python 3.11 or later. There are **no runtime dependencies**. From this checkout:
@@ -197,6 +203,17 @@ python3 -m unittest discover -s tests -v
 ```
 
 The suite uses synthetic, clearly labeled responses, attributed real archives and mocked HTTP failures. It exercises the actual command entry point, pagination consistency, precise numeric preservation, missing-versus-zero semantics, invalid inputs and schemas, hash-verified offline replay, CSV/provenance agreement, request limits, and incomplete-run cleanup. Redirect tests run urllib's actual redirect handlers with a fake transport and verify that rejected destinations receive no request. Tests make no network calls.
+
+The browser interface has separate dependency-free JavaScript checks (Node 22 or newer):
+
+```sh
+node --check web/app.js
+node --check web/ui.js
+node --test tests/web-ui.test.mjs
+python3 scripts/build_site.py --output build/site
+```
+
+Choose a new build destination for each build. Python tests cover reconstruction and publication boundaries; browser checks are described in the [interface guide](docs/INTERFACE.md).
 
 ## World Bank sources, attribution and licenses
 

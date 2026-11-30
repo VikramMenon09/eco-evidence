@@ -46,6 +46,10 @@ These World Bank functions remain in a small core module because they implement 
 
 `climate_inspection.py` uses the climate adapter's shared read-only reconstruction to inspect and compare NOAA archives. The query and original manifest hash come from one manifest read. Both selected and baseline reports retain complete query rows and metadata reconstructed from verified raw bytes; stored CSV and summary fields are not evidence. Exact decimal equality distinguishes numerical changes from representation changes independently for means and reported uncertainty. Full raw headers and lineage are compared separately from requested annual rows. `climate_inspection_text.py` renders complete ASCII-safe detail, with the same 5,000,000-byte bound as JSON. See the [NOAA inspection contract](CLIMATE_INSPECTION.md).
 
+## Browser entry point
+
+`scripts/build_site.py` reconstructs the existing attributed study and NOAA archives before producing a static research interface. The website source in `web/` displays that generated `data.json` and provides complete CSV and replayable ZIP downloads. Numeric values remain decimal strings and unavailable observations remain explicit. Browser filters change presentation only; the scientific calculation and archive validation stay in the existing Python modules. Source dates are archived retrieval dates, not live updates. See the [interface contract](INTERFACE.md) for build boundaries, data fields and verification.
+
 ## What is trusted
 
 World Bank requests are limited to `https://api.worldbank.org` on the default HTTPS port. TLS verification remains enabled. A redirect is checked before the destination is contacted; a final-response origin check remains as a second check. Redirects use the same request budget as initial requests.

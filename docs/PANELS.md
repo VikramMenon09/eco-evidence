@@ -37,6 +37,8 @@ Each output path must be new. Existing bundles, including their research notes, 
 
 ## Output contract
 
+Before or after exporting, use the read-only [joint coverage report](PANEL_COVERAGE.md) to inspect availability by country/year, pairwise overlaps, status patterns and the complete ledger. It shares the same reconstruction as `panel`, accepts individual input bundles, and does not create or filter a panel.
+
 ```text
 panel-directory/
   panel.csv

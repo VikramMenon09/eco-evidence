@@ -111,6 +111,19 @@ The panel is reconstructed from checksum-verified raw responses. Earlier input `
 
 See the [panel guide](docs/PANELS.md) for the exact output contract, coverage interpretation and an offline reconstruction command.
 
+## Inspect the shared research sample
+
+Version 0.9.0 adds `panel-coverage`, a read-only view of joint availability across two or three archived World Bank indicators:
+
+```sh
+python3 -m eco_evidence panel-coverage \
+  --bundle examples/output-energy-study/inputs/gdp \
+  --bundle examples/output-energy-study/inputs/population \
+  --bundle examples/output-energy-study/inputs/renewables
+```
+
+This attributed archive has 30 country-year rows and 18 complete cases across all three series. The report shows counts by country and year, pairwise availability, joint missingness patterns and every reconstructed source cell, keeping unavailable rows visible. It distinguishes source gaps from years outside an input's query, preserves zero and exact decimal strings, and records original metadata and retrieval lineage. Text is the default; add `--format json` for the structured report. See the [joint coverage guide](docs/PANEL_COVERAGE.md) for denominators and interpretation limits.
+
 ## Audit an archive's coverage and review flags
 
 Version 0.6.0 adds an offline quality report for one World Bank indicator bundle:

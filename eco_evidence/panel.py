@@ -66,22 +66,16 @@ def _output_is_inside_input(output, directories):
     return False
 
 
-def export_panel(bundle_paths, output):
-    """Write a self-contained, offline panel from 2–3 distinct indicator bundles.
+def reconstruct_panel(bundle_paths):
+    """Read the exact outer union and coverage without publishing any files.
 
     All requested country-year rows participate in the outer union, regardless
     of whether a source provided a value. A key outside an input's query has
-    status ``not_requested``; this does not assert anything about source data.
+    status ``not_requested``. The validated input snapshots are retained for
+    either read-only inspection or the existing self-contained exporter.
     """
     if not isinstance(bundle_paths, (list, tuple)) or not 2 <= len(bundle_paths) <= MAX_PANEL_INPUTS:
         raise EvidenceError("A panel requires 2–3 distinct indicator bundles.")
-    try:
-        output = Path(output)
-        resolved_output = output.resolve()
-    except (TypeError, ValueError, RuntimeError) as exc:
-        raise EvidenceError("Panel output must be a valid new directory path.") from exc
-    if output.exists() or output.is_symlink():
-        raise EvidenceError("Output already exists; choose a new directory to preserve earlier evidence.")
     inputs = [read_bundle(directory) for directory in bundle_paths]
     inputs.sort(key=lambda item: item["alias"])
     aliases = [item["alias"] for item in inputs]
@@ -91,8 +85,6 @@ def export_panel(bundle_paths, output):
     if len(origins) != 1:
         raise EvidenceError("Cannot mix synthetic fixtures and live-source bundles in a panel.")
     origin = origins.pop()
-    if _output_is_inside_input(resolved_output, [item["directory"] for item in inputs]):
-        raise EvidenceError("Panel output must be outside every input bundle to preserve earlier evidence.")
 
     indexed = {item["alias"]: {(row["country_code"], row["year"]): row for row in item["rows"]}
                for item in inputs}
@@ -137,6 +129,34 @@ def export_panel(bundle_paths, output):
                                         "unit": item["provenance"]["indicator"]["unit"],
                                         "counts": counts[item["alias"]]} for item in inputs},
     }
+    return {"inputs": inputs, "rows": panel_rows, "coverage": coverage}
+
+
+def export_panel(bundle_paths, output):
+    """Write a self-contained, offline panel from 2–3 distinct indicator bundles.
+
+    Existing destinations are refused before input reconstruction. The exact
+    outer union is shared with inspection; publication and input-preservation
+    checks remain the exporter's responsibility.
+    """
+    if not isinstance(bundle_paths, (list, tuple)) or not 2 <= len(bundle_paths) <= MAX_PANEL_INPUTS:
+        raise EvidenceError("A panel requires 2–3 distinct indicator bundles.")
+    try:
+        output = Path(output)
+        resolved_output = output.resolve()
+    except (TypeError, ValueError, RuntimeError) as exc:
+        raise EvidenceError("Panel output must be a valid new directory path.") from exc
+    if output.exists() or output.is_symlink():
+        raise EvidenceError("Output already exists; choose a new directory to preserve earlier evidence.")
+    reconstructed = reconstruct_panel(bundle_paths)
+    inputs, panel_rows, coverage = (
+        reconstructed["inputs"], reconstructed["rows"], reconstructed["coverage"]
+    )
+    aliases = [item["alias"] for item in inputs]
+    origin = coverage["data_origin"]
+    complete_case_count = coverage["complete_case_count"]
+    if _output_is_inside_input(resolved_output, [item["directory"] for item in inputs]):
+        raise EvidenceError("Panel output must be outside every input bundle to preserve earlier evidence.")
     coverage_bytes = _json_bytes(coverage)
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=list(panel_rows[0]), lineterminator="\n")

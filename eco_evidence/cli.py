@@ -13,6 +13,8 @@ from .climate_inspection_text import render_climate_inspection_text
 from .core import BundleReader, EvidenceError, NetworkReader, Query, export_bundle
 from .inspection import inspect_bundle, render_text
 from .panel import export_panel
+from .panel_coverage import inspect_panel_coverage
+from .panel_coverage_text import render_panel_coverage_text
 from .quality import quality_bundle, render_quality_text
 from .registry import INDICATORS
 from .study import export_study
@@ -69,6 +71,12 @@ def main(argv=None):
                        help="Input evidence bundle; repeat for each distinct indicator")
     panel.add_argument("--output", type=Path, required=True,
                        help="New panel directory; includes coverage and replayable input bundles")
+    panel_coverage = commands.add_parser(
+        "panel-coverage", help="Inspect joint availability of 2–3 archived indicators without filtering rows.")
+    panel_coverage.add_argument("--bundle", type=Path, action="append", required=True,
+                                help="World Bank indicator bundle; repeat for each distinct indicator")
+    panel_coverage.add_argument("--format", choices=("text", "json"), default="text",
+                                help="Complete report on stdout (default: text); no network or archive writes")
     inspect = commands.add_parser("inspect", help="Inspect archived metadata and compare source vintages offline.")
     inspect.add_argument("--bundle", type=Path, required=True, help="Indicator evidence bundle to inspect")
     inspect.add_argument("--baseline", type=Path,
@@ -91,6 +99,12 @@ def main(argv=None):
             print(f"{item.alias:12} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
         return 0
     try:
+        if args.command == "panel-coverage":
+            report = inspect_panel_coverage(args.bundle)
+            text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
+                    if args.format == "json" else render_panel_coverage_text(report))
+            _write_report_stdout(text.encode("ascii"))
+            return 0
         if args.command == "climate-inspect":
             report = inspect_climate_bundle(args.bundle, args.baseline)
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"

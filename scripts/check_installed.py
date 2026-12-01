@@ -129,6 +129,48 @@ def main():
         if (refused.stdout or "Output already exists" not in refused.stderr or original != snapshot()):
             raise RuntimeError("Panel overwrite refusal failed to preserve existing research.")
 
+        joint_args = ["panel-coverage", "--bundle", str(checkout / "examples/synthetic-gdp"),
+                      "--bundle", str(fixture)]
+        joint_json = run([*joint_args, "--format", "json"]).stdout
+        joint_text = run(joint_args).stdout
+        joint = json.loads(joint_json)
+        summary = joint["summary"]
+        if (joint["tool_version"] != installed_version
+                or joint["data_origin"] != "synthetic_fixture"
+                or (summary["row_count"], summary["jointly_requested_count"], summary["complete_case_count"]) != (7, 2, 1)
+                or joint["pairs"][0]["both_available_count"] != 1
+                or joint["pairs"][0]["one_available_count"] != 2
+                or joint["pairs"][0]["neither_available_count"] != 4):
+            raise RuntimeError("Installed joint coverage changed the synthetic overlap counts.")
+        for row in joint["rows"]:
+            exported = {key: str(value) if key == "year" else value for key, value in row.items()
+                        if key != "complete_case"}
+            if exported != panel_rows[(row["country_code"], str(row["year"]))]:
+                raise RuntimeError("Joint coverage ledger disagrees with the exported panel.")
+        if (not joint_text.isascii() or "Complete cases: 1" not in joint_text
+                or "full selected-indicator union" not in joint_text):
+            raise RuntimeError("Installed joint coverage text omits counts or denominator scope.")
+        for output_format, expected in (("json", joint_json), ("text", joint_text)):
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *joint_args, "--format", output_format],
+                cwd=directory, env=environment, text=True, capture_output=True, timeout=30,
+            )
+            if module.returncode != 0 or module.stderr or module.stdout != expected:
+                raise RuntimeError("Installed module and console joint coverage disagree.")
+        real_joint = json.loads(run([
+            "panel-coverage", *[arg for alias in ("gdp", "population", "renewables")
+                                for arg in ("--bundle", str(checkout / "examples/output-energy-study/inputs" / alias))],
+            "--format", "json",
+        ]).stdout)
+        if (real_joint["summary"]["row_count"] != 30
+                or real_joint["summary"]["complete_case_count"] != 18
+                or [y["complete_case_count"] for y in real_joint["years"]] != [6, 6, 6, 0, 0]
+                or [p["both_available_count"] for p in real_joint["pairs"]] != [30, 18, 18]):
+            raise RuntimeError("Installed joint coverage changed the attributed real sample.")
+        refused = run(["panel-coverage", "--bundle", str(fixture), "--bundle", str(fixture)], expected=2)
+        if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("Joint coverage changed files or accepted duplicate indicators.")
+
         inspection = json.loads(run(["inspect", "--bundle", str(bundle), "--baseline",
                                      str(fixture), "--format", "json"]).stdout)
         if (inspection["tool_version"] != installed_version
@@ -305,7 +347,7 @@ def main():
             raise RuntimeError("NOAA comparison changed archives or accepted mixed synthetic and source origins.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, inspect, quality, study, climate, climate-inspect, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, study, climate, climate-inspect, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

@@ -171,6 +171,50 @@ def main():
         if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
             raise RuntimeError("Joint coverage changed files or accepted duplicate indicators.")
 
+        change_args = ["change", "--bundle", str(checkout / "examples/synthetic-population-revised"),
+                       "--from-year", "2021", "--to-year", "2022"]
+        change_json = run([*change_args, "--format", "json"]).stdout
+        change_text = run(change_args).stdout
+        change = json.loads(change_json)
+        endpoint = change["rows"][0]
+        absolute, relative = endpoint["absolute_change"], endpoint["relative_change_percent"]
+        if (change["tool_version"] != installed_version or change["data_origin"] != "synthetic_fixture"
+                or change["summary"]["country_count"] != 1
+                or change["summary"]["relative_calculated_count"] != 1
+                or (endpoint["from"]["value"], endpoint["to"]["value"]) != ("42", "10")
+                or (absolute["exact_numerator"], absolute["exact_denominator"], absolute["unit"]) != ("-32", "1", "people")
+                or (relative["exact_numerator"], relative["exact_denominator"], relative["unit"]) != ("-1600", "21", "%")
+                or relative["decimal_display"] != "-76.19047619047619047619047619"
+                or not change_text.isascii() or "-1600/21" not in change_text):
+            raise RuntimeError("Installed endpoint changes lost exact arithmetic, units or source cells.")
+        for output_format, expected in (("json", change_json), ("text", change_text)):
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *change_args, "--format", output_format],
+                cwd=directory, env=environment, text=True, capture_output=True, timeout=30,
+            )
+            if module.returncode != 0 or module.stderr or module.stdout != expected:
+                raise RuntimeError("Installed module and console endpoint reports disagree.")
+        for year, expected_available in ((2021, 6), (2023, 0)):
+            real_change = json.loads(run([
+                "change", "--bundle", str(checkout / "examples/output-energy-study/inputs/renewables"),
+                "--from-year", "2019", "--to-year", str(year), "--format", "json",
+            ]).stdout)
+            if (real_change["data_origin"] != "worldbank_api"
+                    or real_change["summary"]["country_count"] != 6
+                    or real_change["summary"]["absolute_calculated_count"] != expected_available
+                    or real_change["summary"]["relative_calculated_count"] != expected_available
+                    or any(row["absolute_change"]["unit"] != "percentage points" for row in real_change["rows"])):
+                raise RuntimeError("Installed endpoint report dropped countries or substituted renewable endpoints.")
+        missing_change = json.loads(run([
+            "change", "--bundle", str(fixture), "--from-year", "2020", "--to-year", "2022", "--format", "json",
+        ]).stdout)["rows"][0]
+        if (missing_change["from"]["status"] != "not_returned" or missing_change["to"]["value"] != "0"
+                or missing_change["absolute_change"]["reason"] != "endpoint_unavailable"):
+            raise RuntimeError("Installed endpoint report confused an absent endpoint with zero.")
+        refused = run(["change", "--bundle", str(fixture), "--from-year", "2022", "--to-year", "2020"], expected=2)
+        if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("Endpoint changes modified files or accepted reversed years.")
+
         inspection = json.loads(run(["inspect", "--bundle", str(bundle), "--baseline",
                                      str(fixture), "--format", "json"]).stdout)
         if (inspection["tool_version"] != installed_version
@@ -347,7 +391,7 @@ def main():
             raise RuntimeError("NOAA comparison changed archives or accepted mixed synthetic and source origins.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, study, climate, climate-inspect, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, change, study, climate, climate-inspect, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

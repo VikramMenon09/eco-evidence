@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 
 from . import __version__
+from .change import endpoint_change
+from .change_text import render_change_text
 from .climate import ClimateQuery, export_climate
 from .climate_inspection import inspect_climate_bundle
 from .climate_inspection_text import render_climate_inspection_text
@@ -87,6 +89,12 @@ def main(argv=None):
     quality.add_argument("--bundle", type=Path, required=True, help="One World Bank indicator evidence bundle")
     quality.add_argument("--format", choices=("text", "json"), default="text",
                          help="Complete report on stdout (default: text); flags do not change source values")
+    change = commands.add_parser("change", help="Calculate explicit endpoint changes within one World Bank archive offline.")
+    change.add_argument("--bundle", type=Path, required=True, help="One World Bank indicator evidence bundle")
+    change.add_argument("--from-year", type=int, required=True, help="Earlier endpoint within the recorded query")
+    change.add_argument("--to-year", type=int, required=True, help="Later endpoint within the recorded query")
+    change.add_argument("--format", choices=("text", "json"), default="text",
+                        help="Complete report on stdout (default: text); no network or archive writes")
     study = commands.add_parser("study", help="Compare output per person with renewable energy shares offline.")
     study.add_argument("--gdp-bundle", type=Path, required=True)
     study.add_argument("--population-bundle", type=Path, required=True)
@@ -99,6 +107,12 @@ def main(argv=None):
             print(f"{item.alias:12} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
         return 0
     try:
+        if args.command == "change":
+            report = endpoint_change(args.bundle, args.from_year, args.to_year)
+            text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
+                    if args.format == "json" else render_change_text(report))
+            _write_report_stdout(text.encode("ascii"))
+            return 0
         if args.command == "panel-coverage":
             report = inspect_panel_coverage(args.bundle)
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"

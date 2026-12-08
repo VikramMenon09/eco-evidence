@@ -21,7 +21,8 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/ui.js
-          node --test tests/web-ui.test.mjs
+          node --check web/changes.js
+          node --test tests/web-*.test.mjs
       - name: Reconstruct the public site from verified archives
         run: python scripts/build_site.py --output build/site
   tests:

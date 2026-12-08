@@ -1,9 +1,12 @@
 """Public-site acceptance against the existing attributed research archives."""
 
 import csv
+from decimal import Decimal
+from fractions import Fraction
 import hashlib
 import importlib.util
 import io
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -17,6 +20,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from eco_evidence.climate import ClimateQuery, export_climate
+from eco_evidence.change import endpoint_change
 from eco_evidence.core import EvidenceError
 from eco_evidence.study import export_study
 
@@ -130,6 +134,108 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual((output / data["study"]["downloads"]["csv"]).read_bytes(), expected)
         self.assertEqual(data["climate"]["rows"][0]["co2_mean"], "412.44")
 
+    def test_every_endpoint_download_replays_from_the_exact_packaged_inputs(self):
+        before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
+        output, receipt, data = self.build()
+        self.assertEqual(receipt["change_reports"], 30)
+        changes = data["changes"]
+        self.assertEqual({key: value for key, value in changes.items() if key != "reports"}, {
+            "schema_version": 1, "default_indicator": "renewables",
+            "default_from_year": 2019, "default_to_year": 2021,
+        })
+        self.assertEqual([(item["alias"], item["from_year"], item["to_year"]) for item in changes["reports"]],
+                         [(alias, start, end) for alias in ("gdp", "population", "renewables")
+                          for start, end in combinations(range(2019, 2024), 2)])
+        unpacked = self.temporary / "change-inputs"
+        with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
+            archive.extractall(unpacked)
+        for item in changes["reports"]:
+            with self.subTest(alias=item["alias"], start=item["from_year"], end=item["to_year"]):
+                directory = unpacked / "country-study/inputs" / item["alias"]
+                expected = endpoint_change(directory, item["from_year"], item["to_year"])
+                self.assertEqual(item["report"], expected)
+                expected_path = f"downloads/changes/{item['alias']}-{item['from_year']}-{item['to_year']}.json"
+                self.assertEqual(item["download"], expected_path)
+                self.assertEqual((output / expected_path).read_bytes(),
+                                 (json.dumps(expected, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+                self.assertEqual(expected["input"]["original_manifest_sha256"],
+                                 hashlib.sha256((directory / "provenance.json").read_bytes()).hexdigest())
+                source = next(source for source in data["study"]["sources"] if source["alias"] == item["alias"])
+                for field in ("indicator", "source", "raw_sources", "licensing"):
+                    self.assertEqual(expected["input"][field], source[field])
+        self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()})
+
+    def test_cli_replays_available_and_missing_endpoint_downloads_byte_for_byte(self):
+        output, _, data = self.build()
+        unpacked = self.temporary / "cli-change-inputs"
+        with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
+            archive.extractall(unpacked)
+        for year in (2021, 2023):
+            with self.subTest(to_year=year):
+                result = subprocess.run([
+                    sys.executable, "-m", "eco_evidence", "change", "--bundle",
+                    str(unpacked / "country-study/inputs/renewables"),
+                    "--from-year", "2019", "--to-year", str(year), "--format", "json",
+                ], cwd=ROOT, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b"")
+                self.assertEqual(result.stdout,
+                                 (output / f"downloads/changes/renewables-2019-{year}.json").read_bytes())
+
+    def test_endpoint_matrix_retains_every_source_cell_and_exact_arithmetic(self):
+        _, _, data = self.build()
+        source_rows = {(row["country_code"], row["year"]): row for row in data["study"]["rows"]}
+        calculated = unavailable = 0
+        for item in data["changes"]["reports"]:
+            alias, report = item["alias"], item["report"]
+            self.assertEqual([row["country_code"] for row in report["rows"]], builder.COUNTRIES)
+            self.assertEqual(report["summary"]["country_count"], 6)
+            for row in report["rows"]:
+                for endpoint, year in (("from", item["from_year"]), ("to", item["to_year"])):
+                    source = source_rows[(row["country_code"], year)]
+                    self.assertEqual(row[endpoint]["year"], year)
+                    self.assertEqual(row[endpoint]["country_code"], row["country_code"])
+                    self.assertEqual(row[endpoint]["data_origin"], "worldbank_api")
+                    for field in ("value", "status", "unit", "country_name", "source_obs_status"):
+                        self.assertEqual(row[endpoint][field], source[f"{alias}_{field}"])
+                absolute, relative = row["absolute_change"], row["relative_change_percent"]
+                self.assertEqual(absolute["unit"], "percentage points" if alias == "renewables" else row["from"]["unit"])
+                self.assertEqual(relative["unit"], "%")
+                if row["from"]["status"] == row["to"]["status"] == "available":
+                    first, last = (Fraction(Decimal(row[key]["value"])) for key in ("from", "to"))
+                    self.assertGreater(first, 0)  # This attributed archive has positive baselines.
+                    for result, value in ((absolute, last - first), (relative, (last - first) / first * 100)):
+                        self.assertEqual(result["status"], "calculated")
+                        self.assertIsNone(result["reason"])
+                        self.assertEqual((result["exact_numerator"], result["exact_denominator"]),
+                                         (str(value.numerator), str(value.denominator)))
+                    calculated += 1
+                else:
+                    for result in (absolute, relative):
+                        self.assertEqual(result["status"], "not_calculated")
+                        self.assertEqual(result["reason"], "endpoint_unavailable")
+                        for field in ("exact_numerator", "exact_denominator", "decimal_display"):
+                            self.assertIsNone(result[field])
+                    unavailable += 1
+            if alias == "renewables" and item["to_year"] == 2023:
+                self.assertEqual(report["summary"]["both_endpoints_available_count"], 0)
+                self.assertTrue(all(row["to"]["status"] == "missing" and row["to"]["value"] == ""
+                                    for row in report["rows"]))
+        self.assertEqual((calculated, unavailable), (138, 42))
+
+    def test_endpoint_failure_or_payload_limit_leaves_inputs_and_output_untouched(self):
+        before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
+        output = self.temporary / "endpoint-failure/site"
+        with patch.object(builder, "endpoint_change", side_effect=EvidenceError("selected endpoint cannot be calculated")):
+            with self.assertRaisesRegex(EvidenceError, "selected endpoint"):
+                builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
+        with patch.object(builder, "MAX_DATA_BYTES", 100_000):
+            with self.assertRaisesRegex(EvidenceError, "Public site data exceeds"):
+                builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
+        self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()})
+
     def test_changed_raw_input_fails_without_publication_or_input_writes(self):
         for relative in ("output-energy-study/inputs/gdp/raw/003.json", "noaa-global-co2/raw/co2_annmean_gl.txt"):
             with self.subTest(archive=relative):
@@ -144,17 +250,30 @@ class SiteBuildTests(unittest.TestCase):
                 self.assertEqual(before, {str(p): p.read_bytes() for p in (self.root / "examples").rglob("*") if p.is_file()})
                 path.write_bytes(original)
 
-    def test_data_payload_is_stable_when_export_dates_change(self):
+    def test_rebuild_only_changes_endpoint_manifest_hashes_when_export_dates_change(self):
         payloads = []
         provenance_dates = []
+        manifest_hashes = []
         for index, stamp in enumerate(("2026-11-30T10:00:00Z", "2026-11-30T11:00:00Z")):
             with patch("eco_evidence.study.utc_now", return_value=stamp), \
                     patch("eco_evidence.core.utc_now", return_value=stamp), \
                     patch("eco_evidence.climate.utc_now", return_value=stamp):
                 output, _, data = self.build(f"site-{index}")
-            payloads.append((output / "data.json").read_bytes())
+            hashes = {}
+            with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
+                for alias in builder.ALIASES:
+                    hashes[alias] = hashlib.sha256(archive.read(f"country-study/inputs/{alias}/provenance.json")).hexdigest()
+            manifest_hashes.append(hashes)
+            for item in data["changes"]["reports"]:
+                self.assertEqual(item["report"]["input"].pop("original_manifest_sha256"), hashes[item["alias"]])
+            # Complete report lineage binds to the particular packaged export.
+            # Only that manifest hash changes; all source rows/dates/results and
+            # the earlier study/climate presentation data remain byte-stable.
+            payloads.append(json.dumps(data, sort_keys=True).encode("utf-8"))
             provenance_dates.append(read_json(output / data["study"]["downloads"]["provenance"])["created_at"])
         self.assertEqual(payloads[0], payloads[1])
+        for alias in builder.ALIASES:
+            self.assertNotEqual(manifest_hashes[0][alias], manifest_hashes[1][alias])
         self.assertNotEqual(provenance_dates[0], provenance_dates[1])
 
     def test_public_modes_are_independent_of_umask_and_archives_stay_private(self):

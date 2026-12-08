@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eco_evidence import __version__
+from eco_evidence.change import endpoint_change
 from eco_evidence.climate import ClimateQuery, export_climate
 from eco_evidence.climate_inspection import inspect_climate_bundle
 from eco_evidence.core import EvidenceError, read_bounded_file
@@ -33,7 +34,7 @@ MAX_SITE_BYTES = 25_000_000
 ALIASES = ("gdp", "population", "renewables")
 COUNTRIES = ["BRA", "CAN", "DEU", "IND", "USA", "ZAF"]
 REQUIRED_ASSETS = (
-    "index.html", "app.js", "ui.js", "styles.css", "fonts.css", "favicon.svg",
+    "index.html", "app.js", "ui.js", "changes.js", "styles.css", "fonts.css", "favicon.svg",
     "fonts/dm-sans-normal-latin.woff2", "fonts/dm-sans-normal-latin-ext.woff2",
     "fonts/instrument-serif-normal-latin.woff2", "fonts/instrument-serif-normal-latin-ext.woff2",
     "fonts/instrument-serif-italic-latin.woff2", "fonts/instrument-serif-italic-latin-ext.woff2",
@@ -143,6 +144,25 @@ def _climate(root, temporary):
     }, output, attribution
 
 
+def _changes(study_directory, years):
+    # Read the reconstructed snapshots that will travel in country-study.zip.
+    # Their manifest hashes bind each report to that exact packaged input, not
+    # to the earlier input manifest or an independently rebuilt copy.
+    reports = []
+    for alias in ALIASES:
+        for from_year in years:
+            for to_year in years:
+                if from_year >= to_year:
+                    continue
+                reports.append({
+                    "alias": alias, "from_year": from_year, "to_year": to_year,
+                    "download": f"downloads/changes/{alias}-{from_year}-{to_year}.json",
+                    "report": endpoint_change(study_directory / "inputs" / alias, from_year, to_year),
+                })
+    return {"schema_version": 1, "default_indicator": "renewables",
+            "default_from_year": 2019, "default_to_year": 2021, "reports": reports}
+
+
 def build_site(output, *, root=ROOT):
     """Return a concise build receipt; never replace an existing destination.
 
@@ -161,7 +181,10 @@ def build_site(output, *, root=ROOT):
         temporary = Path(workspace)
         study, study_directory, study_attribution = _study(root, temporary)
         climate, climate_directory, climate_attribution = _climate(root, temporary)
-        public_data = _json_bytes({"schema_version": 1, "tool_version": __version__, "study": study, "climate": climate})
+        changes = _changes(study_directory, study["years"])
+        public_data = _json_bytes({"schema_version": 1, "tool_version": __version__,
+                                  "study": study, "climate": climate, "changes": changes})
+        change_downloads = {item["download"]: _json_bytes(item["report"]) for item in changes["reports"]}
         # Inputs are validated before the destination parent or staging folder
         # is created. This does not fetch fresh observations or change inputs.
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +196,9 @@ def build_site(output, *, root=ROOT):
                 destination.write_bytes(content)
             (staging / "data.json").write_bytes(public_data)
             (staging / "downloads").mkdir()
+            (staging / "downloads/changes").mkdir()
+            for relative, content in change_downloads.items():
+                (staging / relative).write_bytes(content)
             for bundle, directory, attribution, csv_name in (
                 (study, study_directory, study_attribution, "study.csv"),
                 (climate, climate_directory, climate_attribution, "data.csv"),
@@ -199,7 +225,8 @@ def build_site(output, *, root=ROOT):
             shutil.rmtree(staging, ignore_errors=True)
             raise
     return {"output": str(output), "tool_version": __version__, "country_rows": len(study["rows"]),
-            "climate_rows": len(climate["rows"]), "network_requests": 0, "bytes": total_bytes}
+            "climate_rows": len(climate["rows"]), "change_reports": len(changes["reports"]),
+            "network_requests": 0, "bytes": total_bytes}
 
 
 def main(argv=None):

@@ -1,4 +1,5 @@
 import { validateEvidence, studyMarkup, climateMarkup, selectStudyRows } from "./ui.js";
+import { validateChanges, changeMarkup, selectChange, CHANGE_INDICATORS } from "./changes.js";
 
 const app = document.querySelector("#app");
 const status = document.querySelector("#view-status");
@@ -7,6 +8,7 @@ let evidence = null;
 let view = "countries";
 let selectedYear = null;
 let selectedCountry = "all";
+let changeSelection = null;
 let request = 0;
 let loadingError = false;
 
@@ -28,7 +30,8 @@ function render(focusId = null) {
     if (loadingError) document.querySelector("#retry").addEventListener("click", () => loadEvidence(true));
     return;
   }
-  app.innerHTML = view === "countries" ? studyMarkup(evidence, selectedYear, selectedCountry) : climateMarkup(evidence);
+  app.innerHTML = view === "countries" ? studyMarkup(evidence, selectedYear, selectedCountry)
+    : view === "changes" ? changeMarkup(evidence, ...changeSelection) : climateMarkup(evidence);
   bindDetails();
   if (view === "countries") {
     document.querySelector("#study-filters").addEventListener("submit", (event) => event.preventDefault());
@@ -46,20 +49,39 @@ function render(focusId = null) {
     });
     const rows = selectStudyRows(evidence.study, selectedYear, selectedCountry);
     status.textContent = `${selectedYear}: ${rows.length} ${rows.length === 1 ? "country record" : "country records"}. ${rows.filter((row) => row.pair_complete === "true").length} with both measures available.`;
+  } else if (view === "changes") {
+    document.querySelector("#change-filters").addEventListener("submit", (event) => event.preventDefault());
+    ["change-indicator", "change-from", "change-to", "change-country"].forEach((id, index) => {
+      document.getElementById(id).addEventListener("change", (event) => {
+        const next = [...changeSelection];
+        next[index] = index === 1 || index === 2 ? Number(event.target.value) : event.target.value;
+        try { selectChange(evidence, ...next); } catch { render(id); return; }
+        changeSelection = next;
+        render(id);
+      });
+    });
+    const [alias, from, to] = changeSelection;
+    const { rows } = selectChange(evidence, ...changeSelection);
+    status.textContent = `${CHANGE_INDICATORS[alias].label}, ${from} to ${to}: ${rows.length} ${rows.length === 1 ? "country record" : "country records"}. ${rows.filter((row) => row.absolute_change.status === "calculated").length} with both endpoints available.`;
   } else {
     status.textContent = `${evidence.climate.rows.length} requested years of global atmospheric carbon dioxide, with unavailable years retained.`;
   }
   if (focusId) document.getElementById(focusId)?.focus();
 }
 function route(focusHeading = false) {
-  view = location.hash === "#climate" ? "climate" : "countries";
+  view = location.hash === "#climate" ? "climate" : location.hash === "#changes" ? "changes" : "countries";
   document.querySelectorAll("[data-route]").forEach((link) => {
     if (link.dataset.route === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  document.querySelector("#page-title").textContent = view === "countries" ? "Compare countries." : "Read the global carbon dioxide record.";
-  document.querySelector("#hero-copy").textContent = view === "countries" ? "Explore domestic output per person and renewable energy use across six countries, with exact values and source archives." : "Annual atmospheric concentration from NOAA, with reported uncertainty and the source record intact.";
-  document.title = `EcoEvidence — ${view === "countries" ? "Country study" : "Global CO₂"}`;
+  const pages = {
+    countries: ["Compare countries.", "Explore domestic output per person and renewable energy use across six countries, with exact values and source archives.", "Country study"],
+    changes: ["See what changed.", "Choose a measure and two years. Read the difference, keep the missing values, and trace every result to its source.", "Year changes"],
+    climate: ["Read the global carbon dioxide record.", "Annual atmospheric concentration from NOAA, with reported uncertainty and the source record intact.", "Global CO₂"],
+  };
+  document.querySelector("#page-title").textContent = pages[view][0];
+  document.querySelector("#hero-copy").textContent = pages[view][1];
+  document.title = `EcoEvidence — ${pages[view][2]}`;
   render();
   if (focusHeading) document.querySelector("#page-title").focus();
 }
@@ -72,11 +94,12 @@ async function loadEvidence(afterRetry = false) {
   try {
     const response = await fetch("./data.json", { cache: "no-cache" });
     if (!response.ok) throw new Error("Archive request failed.");
-    const data = validateEvidence(await response.json());
+    const data = validateChanges(validateEvidence(await response.json()));
     if (currentRequest !== request) return;
     evidence = data;
     selectedYear = data.study.default_year;
     selectedCountry = "all";
+    changeSelection = [data.changes.default_indicator, data.changes.default_from_year, data.changes.default_to_year, "all"];
     render(afterRetry ? "results-heading" : null);
   } catch {
     if (currentRequest !== request) return;

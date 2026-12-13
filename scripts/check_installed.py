@@ -5,6 +5,7 @@ Uses only the standard library, synthetic fixtures and attributed real archives.
 """
 
 import csv
+from fractions import Fraction
 import hashlib
 from importlib.metadata import version
 import io
@@ -360,6 +361,54 @@ def main():
         if original != snapshot():
             raise RuntimeError("NOAA inspection changed the input archives.")
 
+        difference_arguments = ["climate-differences", "--bundle", str(climate)]
+        difference_json = run([*difference_arguments, "--format", "json"]).stdout
+        difference_text = run(difference_arguments).stdout
+        differences = json.loads(difference_json)
+        if (differences["tool_version"] != installed_version
+                or differences["artifact_type"] != "climate_annual_mean_differences"
+                or differences["input"] != noaa_report["bundle"]
+                or differences["summary"]["interval_count"] != 6
+                or differences["summary"]["calculated_count"] != 5
+                or differences["summary"]["not_calculated_count"] != 1
+                or not difference_text.isascii()):
+            raise RuntimeError("Installed annual-mean differences lost coverage, source context or version identity.")
+        for index, expected in enumerate(("2.26", "2.38", "2.27", "3.44", "2.84", None)):
+            row = differences["rows"][index]
+            if (row["from"] != noaa_report["bundle"]["rows"][index]
+                    or row["to"] != noaa_report["bundle"]["rows"][index + 1]):
+                raise RuntimeError("Annual-mean differences substituted source years or changed source cells.")
+            value = row["mean_difference"]
+            if value["exact_decimal"] != expected or value["unit"] != "ppm":
+                raise RuntimeError("Installed annual-mean difference disagrees with the worked archive example.")
+            if expected is None:
+                if (value["status"] != "not_calculated" or value["reason"] != "endpoint_unavailable"
+                        or value["exact_numerator"] is not None or value["exact_denominator"] is not None):
+                    raise RuntimeError("Missing annual mean was filled or calculated.")
+            else:
+                exact = Fraction(expected)
+                if (value["status"] != "calculated" or value["reason"] is not None
+                        or value["exact_numerator"] != str(exact.numerator)
+                        or value["exact_denominator"] != str(exact.denominator)
+                        or f"Exact fraction: {exact.numerator}/{exact.denominator}" not in difference_text):
+                    raise RuntimeError("Exact annual-mean differences were rounded or mislabeled.")
+            if row["difference_uncertainty"] != {
+                "status": "not_calculated", "reason": "joint_uncertainty_not_provided", "value": None, "unit": "ppm",
+            }:
+                raise RuntimeError("The installed command invented a difference uncertainty.")
+        for output_format, expected_report in (("json", difference_json), ("text", difference_text)):
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *difference_arguments, "--format", output_format],
+                cwd=directory, env=environment, text=True, capture_output=True, timeout=30,
+            )
+            repeated = run([*difference_arguments, "--format", output_format])
+            if (module.returncode != 0 or module.stdout != expected_report or module.stderr
+                    or repeated.stdout != expected_report or repeated.stderr):
+                raise RuntimeError("Installed annual-mean difference entry points are not deterministic.")
+        refused = run(["climate-differences", "--bundle", str(fixture)], expected=2)
+        if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("Annual-mean differences changed files or accepted a World Bank archive.")
+
         # Derived test copies are explicitly synthetic, never official source vintages.
         synthetic_paths = [Path(directory) / name for name in ("synthetic-noaa-base", "synthetic-noaa-revised")]
         for index, path in enumerate(synthetic_paths):
@@ -389,9 +438,16 @@ def main():
         refused = run(["climate-inspect", "--bundle", str(climate), "--baseline", str(synthetic_paths[0])], expected=2)
         if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
             raise RuntimeError("NOAA comparison changed archives or accepted mixed synthetic and source origins.")
+        for path in synthetic_paths:
+            report = json.loads(run(["climate-differences", "--bundle", str(path), "--format", "json"]).stdout)
+            if (report["data_origin"] != "synthetic_fixture"
+                    or report["rows"][0]["mean_difference"]["exact_decimal"] != "2.26"):
+                raise RuntimeError("Annual-mean differences lost the synthetic label or confused representation with magnitude.")
+        if original != snapshot():
+            raise RuntimeError("Annual-mean differences modified the synthetic source archives.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, change, study, climate, climate-inspect, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, change, study, climate, climate-inspect, climate-differences, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

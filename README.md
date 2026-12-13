@@ -138,6 +138,17 @@ Every requested country stays visible with both source cells, absolute change an
 
 Version 0.11.0 makes these calculations available in the [Year changes browser view](https://vikrammenon09.github.io/eco-evidence/#changes). All 30 combinations of three source indicators and two ascending years in 2019–2023 are calculated at build time by the same endpoint calculation used by this command. The [browser comparison guide](docs/BROWSER_CHANGES.md) explains the filters, downloadable full reports and archive replay.
 
+## Compare adjacent annual CO2 means
+
+Version 0.12.0 adds exact differences between consecutive annual means within one archived NOAA query:
+
+```sh
+python3 -m eco_evidence climate-differences --bundle examples/noaa-global-co2
+python3 -m eco_evidence climate-differences --bundle examples/noaa-global-co2 --format json
+```
+
+Every adjacent calendar-year pair remains visible, including unavailable endpoints. The report retains exact source means, their reported uncertainties, metadata and retrieval lineage; it calculates signed differences in ppm without rounding or filling gaps. These are EcoEvidence-derived differences of annual means, distinct from NOAA's official annual growth-rate series. Uncertainty of the difference is not calculated. See the [annual-mean difference guide](docs/CLIMATE_DIFFERENCES.md) for the worked archive, exact-value contract and interpretation limits.
+
 ## Audit an archive's coverage and review flags
 
 Version 0.6.0 adds an offline quality report for one World Bank indicator bundle:

@@ -10,6 +10,8 @@ from . import __version__
 from .change import endpoint_change
 from .change_text import render_change_text
 from .climate import ClimateQuery, export_climate
+from .climate_differences import annual_mean_differences
+from .climate_differences_text import render_climate_differences_text
 from .climate_inspection import inspect_climate_bundle
 from .climate_inspection_text import render_climate_inspection_text
 from .core import BundleReader, EvidenceError, NetworkReader, Query, export_bundle
@@ -31,8 +33,15 @@ def _write_report_stdout(payload):
         sys.stdout.buffer.flush()
     except OSError:
         # Prevent another failed flush from changing the exit code at shutdown.
-        with open(os.devnull, "wb") as sink:
-            os.dup2(sink.fileno(), sys.stdout.fileno())
+        stdout_fd = sys.stdout.fileno()
+        sink_fd = os.open(os.devnull, os.O_WRONLY)
+        # A closed stdout descriptor can be reused by open(). In that case
+        # retain it for shutdown flushing instead of closing it a second time.
+        if sink_fd != stdout_fd:
+            try:
+                os.dup2(sink_fd, stdout_fd)
+            finally:
+                os.close(sink_fd)
         raise
 
 
@@ -58,6 +67,12 @@ def main(argv=None):
                                  help="Reference archive with the same year query and origin; chronology is not inferred")
     climate_inspect.add_argument("--format", choices=("text", "json"), default="text",
                                  help="Complete report on stdout (default: text); no network or archive writes")
+    climate_differences = commands.add_parser(
+        "climate-differences", help="Calculate exact adjacent annual-mean CO2 differences offline.")
+    climate_differences.add_argument("--bundle", type=Path, required=True,
+                                    help="One NOAA annual global CO2 archive; every requested year is retained")
+    climate_differences.add_argument("--format", choices=("text", "json"), default="text",
+                                    help="Complete report on stdout (default: text); distinct from NOAA growth rates")
     fetch = commands.add_parser("fetch", help="Fetch one indicator, or replay an archived query offline.")
     fetch.add_argument("--indicator", required=True, help="Registry alias or World Bank indicator code")
     fetch.add_argument("--countries", required=True, help="Comma-separated ISO3-style World Bank economy codes, e.g. USA,IND")
@@ -107,6 +122,12 @@ def main(argv=None):
             print(f"{item.alias:12} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
         return 0
     try:
+        if args.command == "climate-differences":
+            report = annual_mean_differences(args.bundle)
+            text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
+                    if args.format == "json" else render_climate_differences_text(report))
+            _write_report_stdout(text.encode("ascii"))
+            return 0
         if args.command == "change":
             report = endpoint_change(args.bundle, args.from_year, args.to_year)
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"

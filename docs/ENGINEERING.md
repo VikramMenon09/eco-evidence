@@ -95,6 +95,14 @@ Input and source failures become `EvidenceError`. The CLI prints a short diagnos
 
 No invented fallback data is substituted after a failed fetch. A final bundle appears only after validation and writing succeed. A failed World Bank cache replacement keeps the prior file and removes the new temporary file. An invalid cache entry is a visible failure with a `--refresh` recovery instruction. NOAA has no cache, and unknown negative tokens are rejected rather than interpreted as an undocumented missing-value sentinel.
 
+## Consecutive panel windows
+
+`panel_windows_report.inspect_panel_windows()` calls `inspect_panel_coverage()` once. Both the result and the embedded evidence use that same validated ledger. The audit retains each source definition, unit, status, observation and retrieval record. The existing coverage command and its schema stay unchanged.
+
+`panel_windows.find_panel_windows()` groups complete codes by year. At each ending year it keeps only currently complete countries and resets all runs after a gap in calendar years. A run of length L covers every shorter period ending then. For a threshold K, the Kth largest run is therefore the longest period ending then with at least K stable countries. Extending that period by one more year leaves fewer than K qualifying countries. All codes reaching that length qualify. The global search retains every positive tie in chronological order. With R ledger rows, Y distinct years and C distinct codes, the work is bounded by O(R + Y log Y + Y C log C). There is no search over country subsets.
+
+The minimum defaults to the union of requested codes and must be a positive integer no greater than its size. The search cannot create rows for absent years. The complete JSON and text reports each have a 5,000,000-byte limit including the evidence appendix and final newline. Both use the existing read-only stdout path. See the [window guide](PANEL_WINDOWS.md).
+
 ## Adjacent annual-mean differences
 
 `climate_differences.py` obtains the complete verified overview through the existing NOAA inspection entry point. It uses only the reconstructed requested-year ledger, preserving every adjacent pair and all original source cells. Fractions are built directly from validated plain-decimal tokens; subtraction and terminating-decimal formatting use integer arithmetic, so ambient Decimal settings cannot round or trap a calculation. Source uncertainties remain unchanged and a joint uncertainty model is not invented. The new renderer retains the full bounded report as ASCII-safe text; the CLI writes either complete format through the shared output handler.
@@ -123,6 +131,8 @@ NOAA inspection checks separate mean and uncertainty revisions, representation-o
 Quality checks cover mixed-status gap runs and their positions, exact boundary comparisons, zero preservation, source flags, reconciled counts, complete row retention and bounded literal output. The installed check audits both the synthetic population fixture and the retained real renewable archive, comparing module and console entry points outside the checkout. Independent CLI checks verify no archive/cache writes or network access, rejection of corrupt or incompatible inputs, and clean handling of failed stdout streams.
 
 The joint-coverage installed check compares console and module reports in both formats, verifies the synthetic and retained real overlap counts, and checks every ledger row against the exported panel. Guarded CLI tests forbid network access, archive writes and derived-file reads. Hand-worked third-only query rows test the common pair denominator; reconciliation tests preserve every status and zero. Prior-version CSV and coverage hashes protect the shared reconstruction extraction.
+
+Window tests include rotating country membership, ties with different numbers of countries, gaps in calendar years, reported zero, unavailable cells, checksum failures, report bounds and strict threshold validation. The installed check compares the embedded audit against `panel-coverage` and exercises both entry points with the historical six-country study and synthetic archives.
 
 Endpoint checks cover exact differences, repeating ratios, zero/negative baselines, explicit nulls and absent records, fixed endpoints, computational bounds and hostile ambient decimal contexts. Guarded CLI tests prohibit network access, writes and derived CSV reads. Installed console and module reports must agree in both formats, retain the real renewable archive's missing 2023 endpoints, and match hand-calculated fractions from the invented population fixture.
 

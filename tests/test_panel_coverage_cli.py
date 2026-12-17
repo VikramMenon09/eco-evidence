@@ -37,7 +37,7 @@ def guard(event, args):
         if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
             raise AssertionError("Unexpected writable file")
 sys.addaudithook(guard)
-sys.argv = ["eco-evidence", "panel-coverage", *sys.argv[1:]]
+sys.argv[0] = "eco-evidence"
 runpy.run_module("eco_evidence", run_name="__main__")
 '''
 
@@ -47,15 +47,20 @@ def snapshot(directory):
             for path in directory.rglob("*")}
 
 
+def run_panel_audit(command, *arguments, guarded=True):
+    """Exercise both read-only panel commands under the same audit hook."""
+    launch = ([sys.executable, "-c", GUARDED_MAIN] if guarded else
+              [sys.executable, "-m", "eco_evidence"])
+    return subprocess.run(
+        [*launch, command, *map(str, arguments)], cwd=ROOT,
+        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="ascii"),
+        capture_output=True, timeout=30,
+    )
+
+
 class PanelCoverageCLITests(unittest.TestCase):
     def run_cli(self, *arguments, guarded=True):
-        launch = ([sys.executable, "-c", GUARDED_MAIN] if guarded else
-                  [sys.executable, "-m", "eco_evidence", "panel-coverage"])
-        return subprocess.run(
-            [*launch, *map(str, arguments)], cwd=ROOT,
-            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="ascii"),
-            capture_output=True, timeout=30,
-        )
+        return run_panel_audit("panel-coverage", *arguments, guarded=guarded)
 
     def test_normal_default_json_text_and_permuted_inputs_are_deterministic(self):
         before = {str(p): snapshot(p) for p in (GDP, POP)}

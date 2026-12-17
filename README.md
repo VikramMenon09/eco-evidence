@@ -124,6 +124,19 @@ python3 -m eco_evidence panel-coverage \
 
 This attributed archive has 30 country-year rows and 18 complete cases across all three series. The report shows counts by country and year, pairwise availability, joint missingness patterns and every reconstructed source cell, keeping unavailable rows visible. It distinguishes source gaps from years outside an input's query, preserves zero and exact decimal strings, and records original metadata and retrieval lineage. Text is the default; add `--format json` for the structured report. See the [joint coverage guide](docs/PANEL_COVERAGE.md) for denominators and interpretation limits.
 
+## Find consecutive years with the same countries
+
+Version 0.14.0 adds [panel windows](docs/PANEL_WINDOWS.md). Annual counts can stay the same while the countries change. Find the longest consecutive period when the same countries have numbers for every selected indicator.
+
+```sh
+python3 -m eco_evidence panel-windows \
+  --bundle examples/output-energy-study/inputs/gdp \
+  --bundle examples/output-energy-study/inputs/population \
+  --bundle examples/output-energy-study/inputs/renewables
+```
+
+All six countries have complete records for **2019–2021** in the archived study. GDP and population alone cover **2019–2023**. By default every country requested by any input must qualify. Use `--min-countries N` to require a smaller group throughout. All tied periods and their full country lists are shown. The report retains every source row and retrieval record. Add `--format json` for structured output.
+
 ## Compare two archived years
 
 Version 0.10.0 adds explicit endpoint changes for one archived World Bank indicator:

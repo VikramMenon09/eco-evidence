@@ -6,7 +6,7 @@ This toolkit is a data foundation for a long-term research resource. It does not
 
 ## Explore in your browser
 
-[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. The **Year changes** view compares two archived years of total GDP, population or renewable share, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
+[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. In [Global CO₂](https://vikrammenon09.github.io/eco-evidence/#climate), select a bar to inspect the two annual means, their reported uncertainties and the exact difference. The **Year changes** view compares two archived years of total GDP, population or renewable share, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
 
 The interface displays the attributed archives in this repository, not a live feed. Country context is not a company estimate or a causal finding; global atmospheric concentration is not emissions. Downloads retain exact decimal strings and complete coverage, including unavailable observations. See the [interface guide](docs/INTERFACE.md) for local preview, data lineage and scope.
 
@@ -149,6 +149,8 @@ python3 -m eco_evidence climate-differences --bundle examples/noaa-global-co2 --
 
 Every adjacent calendar-year pair remains visible, including unavailable endpoints. The report retains exact source means, their reported uncertainties, metadata and retrieval lineage; it calculates signed differences in ppm without rounding or filling gaps. These are EcoEvidence-derived differences of annual means, distinct from NOAA's official annual growth-rate series. Uncertainty of the difference is not calculated. See the [annual-mean difference guide](docs/CLIMATE_DIFFERENCES.md) for the worked archive, exact-value contract and interpretation limits.
 
+Version 0.13.0 brings the same calculation to the [interactive CO₂ chart](https://vikrammenon09.github.io/eco-evidence/#climate). Try 2023–2024 to see a rise of 3.44 ppm. Then choose 2025–2026 to see why that comparison is unavailable. The [browser guide](docs/INTERFACE.md#compare-annual-means) shows how to reproduce the full JSON download from its matching source ZIP.
+
 ## Audit an archive's coverage and review flags
 
 Version 0.6.0 adds an offline quality report for one World Bank indicator bundle:
@@ -248,6 +250,7 @@ The browser interface has separate dependency-free JavaScript checks (Node 22 or
 node --check web/app.js
 node --check web/ui.js
 node --check web/changes.js
+node --check web/climate.js
 node --test tests/web-*.test.mjs
 python3 scripts/build_site.py --output build/site
 ```

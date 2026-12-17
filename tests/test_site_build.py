@@ -133,6 +133,63 @@ class SiteBuildTests(unittest.TestCase):
         output, _, data = self.build()
         self.assertEqual((output / data["study"]["downloads"]["csv"]).read_bytes(), expected)
         self.assertEqual(data["climate"]["rows"][0]["co2_mean"], "412.44")
+        self.assertEqual(data["climate"]["differences"]["rows"][0]["mean_difference"]["exact_decimal"], "2.26")
+
+    def test_climate_differences_retain_all_consecutive_pairs_and_source_tokens(self):
+        output, _, data = self.build()
+        self.assertEqual((output / "climate.js").read_bytes(), (self.root / "web/climate.js").read_bytes())
+        climate = data["climate"]
+        report = climate["differences"]
+        for field in ("query", "data_origin", "source", "raw_source", "counts", "rows"):
+            self.assertEqual(report["input"][field], climate[field])
+        self.assertEqual(climate["years"], list(range(2020, 2027)))
+        self.assertEqual(report["summary"]["interval_count"], 6)
+        self.assertEqual([row["from"] for row in report["rows"]], climate["rows"][:-1])
+        self.assertEqual([row["to"] for row in report["rows"]], climate["rows"][1:])
+        self.assertEqual(report["summary"]["calculated_count"], 5)
+        self.assertEqual(report["summary"]["not_calculated_count"], 1)
+        changes = [row["mean_difference"] for row in report["rows"]]
+        self.assertEqual([change["exact_decimal"] for change in changes],
+                         ["2.26", "2.38", "2.27", "3.44", "2.84", None])
+        self.assertEqual([change["status"] for change in changes], ["calculated"] * 5 + ["not_calculated"])
+        self.assertEqual(changes[-1]["reason"], "endpoint_unavailable")
+        self.assertEqual(report["rows"][-1]["to"]["status"], "not_returned")
+        for row in report["rows"]:
+            self.assertEqual(row["mean_difference"]["unit"], "ppm")
+            self.assertEqual(row["difference_uncertainty"]["status"], "not_calculated")
+            self.assertIsNone(row["difference_uncertainty"]["value"])
+
+    def test_climate_difference_download_replays_from_the_packaged_archive(self):
+        output, _, data = self.build()
+        climate = data["climate"]
+        downloads = climate["downloads"]
+        self.assertEqual(downloads["differences"], "downloads/global-co2-differences.json")
+        download = (output / downloads["differences"]).read_bytes()
+        self.assertEqual(json.loads(download), climate["differences"])
+        unpacked = self.temporary / "climate-inputs"
+        with ZipFile(output / downloads["bundle"]) as archive:
+            archive.extractall(unpacked)
+        bundle = unpacked / "global-co2"
+        manifest = (bundle / "provenance.json").read_bytes()
+        self.assertEqual(manifest, (output / downloads["provenance"]).read_bytes())
+        raw = (bundle / "raw/co2_annmean_gl.txt").read_bytes()
+        self.assertEqual(raw, (self.root / "examples/noaa-global-co2/raw/co2_annmean_gl.txt").read_bytes())
+        source = climate["differences"]["input"]
+        self.assertEqual(source["original_manifest_sha256"], hashlib.sha256(manifest).hexdigest())
+        self.assertEqual(source["raw_source"]["sha256"], hashlib.sha256(raw).hexdigest())
+        result = subprocess.run([
+            sys.executable, "-m", "eco_evidence", "climate-differences", "--bundle", str(bundle), "--format", "json",
+        ], cwd=ROOT, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, download)
+
+    def test_oversized_climate_difference_report_prevents_publication(self):
+        output = self.temporary / "oversized-climate/site"
+        with patch("eco_evidence.climate_differences.MAX_REPORT_BYTES", 1):
+            with self.assertRaisesRegex(EvidenceError, "annual-mean differences report exceeds"):
+                builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
 
     def test_every_endpoint_download_replays_from_the_exact_packaged_inputs(self):
         before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
@@ -250,7 +307,7 @@ class SiteBuildTests(unittest.TestCase):
                 self.assertEqual(before, {str(p): p.read_bytes() for p in (self.root / "examples").rglob("*") if p.is_file()})
                 path.write_bytes(original)
 
-    def test_rebuild_only_changes_endpoint_manifest_hashes_when_export_dates_change(self):
+    def test_rebuild_only_changes_report_manifest_hashes_when_export_dates_change(self):
         payloads = []
         provenance_dates = []
         manifest_hashes = []
@@ -263,16 +320,20 @@ class SiteBuildTests(unittest.TestCase):
             with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
                 for alias in builder.ALIASES:
                     hashes[alias] = hashlib.sha256(archive.read(f"country-study/inputs/{alias}/provenance.json")).hexdigest()
+            with ZipFile(output / data["climate"]["downloads"]["bundle"]) as archive:
+                hashes["climate"] = hashlib.sha256(archive.read("global-co2/provenance.json")).hexdigest()
             manifest_hashes.append(hashes)
             for item in data["changes"]["reports"]:
                 self.assertEqual(item["report"]["input"].pop("original_manifest_sha256"), hashes[item["alias"]])
+            climate_input = data["climate"]["differences"]["input"]
+            self.assertEqual(climate_input.pop("original_manifest_sha256"), hashes["climate"])
             # Complete report lineage binds to the particular packaged export.
             # Only that manifest hash changes; all source rows/dates/results and
             # the earlier study/climate presentation data remain byte-stable.
             payloads.append(json.dumps(data, sort_keys=True).encode("utf-8"))
             provenance_dates.append(read_json(output / data["study"]["downloads"]["provenance"])["created_at"])
         self.assertEqual(payloads[0], payloads[1])
-        for alias in builder.ALIASES:
+        for alias in (*builder.ALIASES, "climate"):
             self.assertNotEqual(manifest_hashes[0][alias], manifest_hashes[1][alias])
         self.assertNotEqual(provenance_dates[0], provenance_dates[1])
 
@@ -354,7 +415,7 @@ class SiteBuildTests(unittest.TestCase):
 
     def test_missing_or_oversized_asset_fails_before_creating_output(self):
         output = self.temporary / "new-parent/site"
-        for name in ("styles.css", "ui.js", "fonts/dm-sans-normal-latin.woff2", "fonts/LICENSE-DM-Sans.txt"):
+        for name in ("styles.css", "ui.js", "climate.js", "fonts/dm-sans-normal-latin.woff2", "fonts/LICENSE-DM-Sans.txt"):
             with self.subTest(missing=name):
                 target = self.root / "web" / name
                 content = target.read_bytes()

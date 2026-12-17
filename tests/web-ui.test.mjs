@@ -55,6 +55,7 @@ function fixture() {
       raw_source: { url: 'https://example.org/climate', retrieved_at: retrieved, sha256: 'b'.repeat(64) },
       downloads: {
         csv: 'downloads/global-co2.csv', bundle: 'downloads/global-co2.zip',
+        differences: 'downloads/global-co2-differences.json',
         provenance: 'downloads/climate-provenance.json', attribution: 'downloads/climate-ATTRIBUTION.md',
       },
     },

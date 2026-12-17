@@ -1,5 +1,6 @@
-import { validateEvidence, studyMarkup, climateMarkup, selectStudyRows } from "./ui.js";
+import { validateEvidence, studyMarkup, selectStudyRows } from "./ui.js";
 import { validateChanges, changeMarkup, selectChange, CHANGE_INDICATORS } from "./changes.js";
+import { climatePage, initialPair, pairDetail, validateClimateDifferences } from "./climate.js";
 
 const app = document.querySelector("#app");
 const status = document.querySelector("#view-status");
@@ -9,6 +10,7 @@ let view = "countries";
 let selectedYear = null;
 let selectedCountry = "all";
 let changeSelection = null;
+let climatePair = null;
 let request = 0;
 let loadingError = false;
 
@@ -31,7 +33,7 @@ function render(focusId = null) {
     return;
   }
   app.innerHTML = view === "countries" ? studyMarkup(evidence, selectedYear, selectedCountry)
-    : view === "changes" ? changeMarkup(evidence, ...changeSelection) : climateMarkup(evidence);
+    : view === "changes" ? changeMarkup(evidence, ...changeSelection) : climatePage(evidence, climatePair);
   bindDetails();
   if (view === "countries") {
     document.querySelector("#study-filters").addEventListener("submit", (event) => event.preventDefault());
@@ -64,7 +66,14 @@ function render(focusId = null) {
     const { rows } = selectChange(evidence, ...changeSelection);
     status.textContent = `${CHANGE_INDICATORS[alias].label}, ${from} to ${to}: ${rows.length} ${rows.length === 1 ? "country record" : "country records"}. ${rows.filter((row) => row.absolute_change.status === "calculated").length} with both endpoints available.`;
   } else {
-    status.textContent = `${evidence.climate.rows.length} requested years of global atmospheric carbon dioxide, with unavailable years retained.`;
+    document.querySelector(".pair-chart").addEventListener("change", (event) => {
+      const pair = evidence.climate.differences.rows.find((row) => row.to.year === Number(event.target.value));
+      if (!pair) return;
+      climatePair = pair;
+      document.querySelector("#pair-detail").innerHTML = pairDetail(pair);
+    });
+    const counts = evidence.climate.differences.summary;
+    status.textContent = `Global atmospheric carbon dioxide. ${counts.requested_year_count} years requested, ${counts.calculated_count} of ${counts.interval_count} changes available.`;
   }
   if (focusId) document.getElementById(focusId)?.focus();
 }
@@ -77,7 +86,7 @@ function route(focusHeading = false) {
   const pages = {
     countries: ["Compare countries.", "Explore domestic output per person and renewable energy use across six countries, with exact values and source archives.", "Country study"],
     changes: ["See what changed.", "Choose a measure and two years. Read the difference, keep the missing values, and trace every result to its source.", "Year changes"],
-    climate: ["Read the global carbon dioxide record.", "Annual atmospheric concentration from NOAA, with reported uncertainty and the source record intact.", "Global CO₂"],
+    climate: ["Global CO₂ over time.", "Compare consecutive years and see the NOAA annual means behind each change.", "Global CO₂"],
   };
   document.querySelector("#page-title").textContent = pages[view][0];
   document.querySelector("#hero-copy").textContent = pages[view][1];
@@ -94,13 +103,15 @@ async function loadEvidence(afterRetry = false) {
   try {
     const response = await fetch("./data.json", { cache: "no-cache" });
     if (!response.ok) throw new Error("Archive request failed.");
-    const data = validateChanges(validateEvidence(await response.json()));
+    const data = validateClimateDifferences(validateChanges(validateEvidence(await response.json())));
     if (currentRequest !== request) return;
     evidence = data;
     selectedYear = data.study.default_year;
+    climatePair = initialPair(data.climate.differences);
     selectedCountry = "all";
     changeSelection = [data.changes.default_indicator, data.changes.default_from_year, data.changes.default_to_year, "all"];
-    render(afterRetry ? "results-heading" : null);
+    const results = view === "climate" ? "pair-heading" : "results-heading";
+    render(afterRetry ? results : null);
   } catch {
     if (currentRequest !== request) return;
     loadingError = true;

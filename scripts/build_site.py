@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from eco_evidence import __version__
 from eco_evidence.change import endpoint_change
 from eco_evidence.climate import ClimateQuery, export_climate
-from eco_evidence.climate_inspection import inspect_climate_bundle
+from eco_evidence.climate_differences import annual_mean_differences
 from eco_evidence.core import EvidenceError, read_bounded_file
 from eco_evidence.inspection import inspect_bundle
 from eco_evidence.study import export_study
@@ -34,7 +34,7 @@ MAX_SITE_BYTES = 25_000_000
 ALIASES = ("gdp", "population", "renewables")
 COUNTRIES = ["BRA", "CAN", "DEU", "IND", "USA", "ZAF"]
 REQUIRED_ASSETS = (
-    "index.html", "app.js", "ui.js", "changes.js", "styles.css", "fonts.css", "favicon.svg",
+    "index.html", "app.js", "ui.js", "changes.js", "climate.js", "styles.css", "fonts.css", "favicon.svg",
     "fonts/dm-sans-normal-latin.woff2", "fonts/dm-sans-normal-latin-ext.woff2",
     "fonts/instrument-serif-normal-latin.woff2", "fonts/instrument-serif-normal-latin-ext.woff2",
     "fonts/instrument-serif-italic-latin.woff2", "fonts/instrument-serif-italic-latin-ext.woff2",
@@ -46,6 +46,7 @@ STUDY_DOWNLOADS = {
 }
 CLIMATE_DOWNLOADS = {
     "csv": "downloads/global-co2.csv", "bundle": "downloads/global-co2.zip",
+    "differences": "downloads/global-co2-differences.json",
     "provenance": "downloads/climate-provenance.json", "attribution": "downloads/climate-ATTRIBUTION.md",
 }
 
@@ -130,7 +131,10 @@ def _climate(root, temporary):
     source = root / "examples/noaa-global-co2"
     output = temporary / "global-co2"
     export_climate(ClimateQuery(2020, 2026), output, offline=source)
-    overview = inspect_climate_bundle(output)["bundle"]
+    # Use the exact manifest shipped in global-co2.zip. The report already
+    # contains the inspected source rows, so both views share one reconstruction.
+    differences = annual_mean_differences(output)
+    overview = differences["input"]
     if overview["data_origin"] != "noaa_gml":
         raise EvidenceError("The public climate record must use the attributed NOAA archive.")
     attribution = _read_asset(source, "ATTRIBUTION.md", MAX_ATTRIBUTION_BYTES)
@@ -140,7 +144,7 @@ def _climate(root, temporary):
         "query": overview["query"], "years": [row["year"] for row in overview["rows"]],
         "rows": overview["rows"], "source": overview["source"], "counts": overview["counts"],
         "raw_source": overview["raw_source"], "retrieved_at": [overview["raw_source"]["retrieved_at"]],
-        "downloads": dict(CLIMATE_DOWNLOADS),
+        "downloads": dict(CLIMATE_DOWNLOADS), "differences": differences,
     }, output, attribution
 
 
@@ -184,7 +188,8 @@ def build_site(output, *, root=ROOT):
         changes = _changes(study_directory, study["years"])
         public_data = _json_bytes({"schema_version": 1, "tool_version": __version__,
                                   "study": study, "climate": climate, "changes": changes})
-        change_downloads = {item["download"]: _json_bytes(item["report"]) for item in changes["reports"]}
+        report_downloads = {item["download"]: _json_bytes(item["report"]) for item in changes["reports"]}
+        report_downloads[climate["downloads"]["differences"]] = _json_bytes(climate["differences"])
         # Inputs are validated before the destination parent or staging folder
         # is created. This does not fetch fresh observations or change inputs.
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -197,7 +202,7 @@ def build_site(output, *, root=ROOT):
             (staging / "data.json").write_bytes(public_data)
             (staging / "downloads").mkdir()
             (staging / "downloads/changes").mkdir()
-            for relative, content in change_downloads.items():
+            for relative, content in report_downloads.items():
                 (staging / relative).write_bytes(content)
             for bundle, directory, attribution, csv_name in (
                 (study, study_directory, study_attribution, "study.csv"),

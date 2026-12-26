@@ -158,11 +158,10 @@ def main():
             )
             if module.returncode != 0 or module.stderr or module.stdout != expected:
                 raise RuntimeError("Installed module and console joint coverage disagree.")
-        real_joint = json.loads(run([
-            "panel-coverage", *[arg for alias in ("gdp", "population", "renewables")
-                                for arg in ("--bundle", str(checkout / "examples/output-energy-study/inputs" / alias))],
-            "--format", "json",
-        ]).stdout)
+        study_inputs = checkout / "examples/output-energy-study/inputs"
+        study_args = [arg for alias in ("gdp", "population", "renewables")
+                      for arg in ("--bundle", str(study_inputs / alias))]
+        real_joint = json.loads(run(["panel-coverage", *study_args, "--format", "json"]).stdout)
         if (real_joint["summary"]["row_count"] != 30
                 or real_joint["summary"]["complete_case_count"] != 18
                 or [y["complete_case_count"] for y in real_joint["years"]] != [6, 6, 6, 0, 0]
@@ -171,6 +170,51 @@ def main():
         refused = run(["panel-coverage", "--bundle", str(fixture), "--bundle", str(fixture)], expected=2)
         if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
             raise RuntimeError("Joint coverage changed files or accepted duplicate indicators.")
+
+        def run_windows(arguments):
+            """Check the installed console and isolated module on the same inputs."""
+            console = run(arguments)
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *arguments],
+                cwd=directory, env=environment, text=True, capture_output=True, timeout=30,
+            )
+            if console.stderr or module.returncode or module.stderr or module.stdout != console.stdout:
+                raise RuntimeError("Installed panel windows console and module disagree.")
+            return console.stdout
+
+        windows_args = ["panel-windows", *study_args]
+        windows_json = run_windows([*windows_args, "--format", "json"])
+        windows = json.loads(windows_json)
+        countries = ["BRA", "CAN", "DEU", "IND", "USA", "ZAF"]
+        if (windows["tool_version"] != installed_version or windows["coverage"] != real_joint
+                or windows["minimum_countries"] != 6 or windows["longest_year_count"] != 3
+                or windows["by_minimum_countries"] != [
+                    {"minimum_countries": k, "longest_year_count": 3, "window_count": 1}
+                    for k in range(1, 7)]
+                or windows["windows"] != [
+                    {"start_year": 2019, "end_year": 2021, "country_codes": countries}]
+                or [y["longest_year_count"] for y in windows["by_end_year"]] != [1, 2, 3, 0, 0]):
+            raise RuntimeError("Installed panel windows changed the six-country sample or ledger.")
+        windows_text = run_windows(windows_args)
+        if ("2019-2021  (6)  BRA, CAN, DEU, IND, USA, ZAF" not in windows_text
+                or "Minimum countries    Longest run (years)    Tied periods" not in windows_text):
+            raise RuntimeError("Installed panel windows text lost the country list or minimums.")
+        sample_args = ["panel-windows", *joint_args[1:], "--format", "json"]
+        sample = json.loads(run_windows(sample_args))
+        subset = json.loads(run_windows([*sample_args, "--min-countries", "1"]))
+        if not run_windows(["panel-windows", *joint_args[1:], "--format", "text"]).endswith(joint_text):
+            raise RuntimeError("Installed panel windows omitted the synthetic coverage audit.")
+        if (sample["windows"] or sample["longest_year_count"] != 0 or sample["coverage"] != joint
+                or sample["by_minimum_countries"] != subset["by_minimum_countries"]
+                or sample["by_minimum_countries"] != [
+                    {"minimum_countries": 1, "longest_year_count": 1, "window_count": 1},
+                    {"minimum_countries": 2, "longest_year_count": 0, "window_count": 0}]
+                or subset["coverage"] != joint or subset["windows"] != [
+                    {"start_year": 2022, "end_year": 2022, "country_codes": ["USA"]}]):
+            raise RuntimeError("Installed panel windows lost query scope or the reported zero.")
+        refused = run([*sample_args, "--min-countries", "3"], expected=2)
+        if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("Panel windows changed files or accepted an impossible threshold.")
 
         change_args = ["change", "--bundle", str(checkout / "examples/synthetic-population-revised"),
                        "--from-year", "2021", "--to-year", "2022"]
@@ -447,7 +491,7 @@ def main():
             raise RuntimeError("Annual-mean differences modified the synthetic source archives.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, inspect, quality, change, study, climate, climate-inspect, climate-differences, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, panel-windows, inspect, quality, change, study, climate, climate-inspect, climate-differences, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

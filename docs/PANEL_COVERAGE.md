@@ -51,6 +51,8 @@ In the retained real study, all three inputs request six countries over 2019–2
 
 Each country has five union rows and three complete cases. GDP/population has 30 rows with both available; GDP/renewables and population/renewables each have 18. These describe the archived query and vintage, not current availability, country performance or company results.
 
+For a comparison across consecutive years, use [panel windows](PANEL_WINDOWS.md). It checks that the same countries qualify in every year and includes this entire coverage report as evidence.
+
 ## Pairwise coverage and patterns
 
 Every pair uses the **full union of all selected indicators**, including rows requested only by a third indicator. `row_count` is this common denominator; `jointly_requested_count` concerns only the two named indicators. `both_available_count`, `one_available_count` and `neither_available_count` partition the full denominator. Adding a third archive can increase a pair's denominator and its neither-available count without changing the pair's observations. No smaller pair-specific denominator or percentage is substituted.

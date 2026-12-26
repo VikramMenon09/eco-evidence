@@ -19,6 +19,7 @@ from .inspection import inspect_bundle, render_text
 from .panel import export_panel
 from .panel_coverage import inspect_panel_coverage
 from .panel_coverage_text import render_panel_coverage_text
+from .panel_windows_report import inspect_panel_windows, render_panel_windows_text
 from .quality import quality_bundle, render_quality_text
 from .registry import INDICATORS
 from .study import export_study
@@ -90,10 +91,19 @@ def main(argv=None):
                        help="New panel directory; includes coverage and replayable input bundles")
     panel_coverage = commands.add_parser(
         "panel-coverage", help="Inspect joint availability of 2–3 archived indicators without filtering rows.")
-    panel_coverage.add_argument("--bundle", type=Path, action="append", required=True,
-                                help="World Bank indicator bundle; repeat for each distinct indicator")
-    panel_coverage.add_argument("--format", choices=("text", "json"), default="text",
-                                help="Complete report on stdout (default: text); no network or archive writes")
+    panel_windows = commands.add_parser(
+        "panel-windows", help="Find the longest consecutive years with the same complete countries.",
+        description="Find consecutive years with complete data for the same countries. "
+                    "Compare the longest periods for every minimum country count.")
+    panel_windows.add_argument(
+        "--min-countries", type=int, action="append", metavar="N",
+        help="Show dates and country lists for at least N countries throughout each period "
+             "(default: all requested countries)")
+    for audit in (panel_coverage, panel_windows):
+        audit.add_argument("--bundle", type=Path, action="append", required=True,
+                           help="World Bank indicator bundle; repeat for each distinct indicator")
+        audit.add_argument("--format", choices=("text", "json"), default="text",
+                           help="Complete report on stdout (default: text); no network or archive writes")
     inspect = commands.add_parser("inspect", help="Inspect archived metadata and compare source vintages offline.")
     inspect.add_argument("--bundle", type=Path, required=True, help="Indicator evidence bundle to inspect")
     inspect.add_argument("--baseline", type=Path,
@@ -132,6 +142,15 @@ def main(argv=None):
             report = endpoint_change(args.bundle, args.from_year, args.to_year)
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
                     if args.format == "json" else render_change_text(report))
+            _write_report_stdout(text.encode("ascii"))
+            return 0
+        if args.command == "panel-windows":
+            if args.min_countries and len(args.min_countries) > 1:
+                raise EvidenceError("Specify --min-countries only once.")
+            threshold = args.min_countries[0] if args.min_countries else None
+            report = inspect_panel_windows(args.bundle, threshold)
+            text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
+                    if args.format == "json" else render_panel_windows_text(report))
             _write_report_stdout(text.encode("ascii"))
             return 0
         if args.command == "panel-coverage":

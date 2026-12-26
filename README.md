@@ -137,6 +137,8 @@ python3 -m eco_evidence panel-windows \
 
 All six countries have complete records for **2019–2021** in the archived study. GDP and population alone cover **2019–2023**. By default every country requested by any input must qualify. Use `--min-countries N` to require a smaller group throughout. All tied periods and their full country lists are shown. The report retains every source row and retrieval record. Add `--format json` for structured output.
 
+The report also compares every possible minimum country count in one table. In this archive, even a one-country minimum cannot extend the three-indicator period past 2021. The [rotating sample example](docs/PANEL_WINDOWS.md#why-annual-counts-can-mislead) shows when changing the minimum does change the result.
+
 ## Compare two archived years
 
 Version 0.10.0 adds explicit endpoint changes for one archived World Bank indicator:

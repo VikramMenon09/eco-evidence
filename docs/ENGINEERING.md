@@ -103,6 +103,8 @@ No invented fallback data is substituted after a failed fetch. A final bundle ap
 
 The minimum defaults to the union of requested codes and must be a positive integer no greater than its size. The search cannot create rows for absent years. The complete JSON and text reports each have a 5,000,000-byte limit including the evidence appendix and final newline. Both use the existing read-only stdout path. See the [window guide](PANEL_WINDOWS.md).
 
+The same sorted run lengths give the maximum duration ending in each year for every possible minimum. Each minimum keeps its best duration and a count of matching end years. A longer run resets that count to one. A tie adds one, since duration and end year uniquely determine the interval. Minimums that exceed the number of complete countries in a year receive no update. This adds O(C) summary space and leaves the time bound unchanged.
+
 ## Adjacent annual-mean differences
 
 `climate_differences.py` obtains the complete verified overview through the existing NOAA inspection entry point. It uses only the reconstructed requested-year ledger, preserving every adjacent pair and all original source cells. Fractions are built directly from validated plain-decimal tokens; subtraction and terminating-decimal formatting use integer arithmetic, so ambient Decimal settings cannot round or trap a calculation. Source uncertainties remain unchanged and a joint uncertainty model is not invented. The new renderer retains the full bounded report as ASCII-safe text; the CLI writes either complete format through the shared output handler.

@@ -92,10 +92,13 @@ def main(argv=None):
     panel_coverage = commands.add_parser(
         "panel-coverage", help="Inspect joint availability of 2–3 archived indicators without filtering rows.")
     panel_windows = commands.add_parser(
-        "panel-windows", help="Find the longest consecutive years with the same complete countries.")
+        "panel-windows", help="Find the longest consecutive years with the same complete countries.",
+        description="Find consecutive years with complete data for the same countries. "
+                    "Compare the longest periods for every minimum country count.")
     panel_windows.add_argument(
         "--min-countries", type=int, action="append", metavar="N",
-        help="Require at least N countries throughout each window (default: all requested countries)")
+        help="Show dates and country lists for at least N countries throughout each period "
+             "(default: all requested countries)")
     for audit in (panel_coverage, panel_windows):
         audit.add_argument("--bundle", type=Path, action="append", required=True,
                            help="World Bank indicator bundle; repeat for each distinct indicator")

@@ -29,7 +29,11 @@ def find_panel_windows(rows, min_countries=None):
             "across the selected queries."
         )
 
-    longest = 0
+    by_minimum = [
+        {"minimum_countries": k, "longest_year_count": 0, "window_count": 0}
+        for k in range(1, len(countries) + 1)
+    ]
+    selected = by_minimum[min_countries - 1]
     windows = []
     by_end_year = []
     runs = {}
@@ -43,19 +47,27 @@ def find_panel_windows(rows, min_countries=None):
         previous = year
 
         # At least k countries cover a suffix exactly when the kth longest
-        # run covers it. Keep every qualifying country, including all ties.
-        length = 0
-        if len(runs) >= min_countries:
-            length = sorted(runs.values(), reverse=True)[min_countries - 1]
+        # run covers it. A single ranking gives this length for every k.
+        ranked = sorted(runs.values(), reverse=True)
+        previous_best = selected["longest_year_count"]
+        for summary, duration in zip(by_minimum, ranked):
+            # Each end year contributes at most one positive-length period
+            # per minimum, regardless of how many country subsets qualify.
+            if duration > summary["longest_year_count"]:
+                summary["longest_year_count"] = duration
+                summary["window_count"] = 1
+            elif duration == summary["longest_year_count"]:
+                summary["window_count"] += 1
+
+        length = ranked[min_countries - 1] if len(ranked) >= min_countries else 0
         by_end_year.append({
             "year": year,
             "complete_country_count": len(runs),
             "longest_year_count": length,
         })
-        if length == 0 or length < longest:
+        if length == 0 or length < previous_best:
             continue
-        if length > longest:
-            longest = length
+        if length > previous_best:
             windows = []
         windows.append({
             "start_year": year - length + 1,
@@ -66,7 +78,8 @@ def find_panel_windows(rows, min_countries=None):
     return {
         "country_count": len(countries),
         "minimum_countries": min_countries,
-        "longest_year_count": longest,
+        "longest_year_count": selected["longest_year_count"],
         "windows": windows,
+        "by_minimum_countries": by_minimum,
         "by_end_year": by_end_year,
     }

@@ -11,8 +11,9 @@ RULES = (
     "A country needs a number for every selected indicator in every year of the window.",
     "The same countries must qualify throughout. Zero and source-flagged numbers count.",
     "A missing or unrequested cell, an omitted observation or a calendar gap breaks a run.",
-    "Each window includes every qualifying country. Additional countries can vary by year.",
+    "Each window lists all countries with complete data in every year of that period.",
     "All ties for longest duration are shown. A single complete year can qualify.",
+    "Each minimum counts distinct longest periods, even if several country groups qualify.",
     "Annual counts alone cannot show whether the same countries are present over time.",
     "Availability alone does not establish comparability, representativeness or suitability.",
 )
@@ -58,6 +59,13 @@ def render_panel_windows_text(report):
         period = str(start) if start == end else f"{start}-{end}"
         codes = window["country_codes"]
         lines.append(f"{period}  ({len(codes)})  {', '.join(codes)}")
+    lines.extend([
+        "", "How does the sample size affect the longest run?",
+        "Minimum countries    Longest run (years)    Tied periods",
+    ])
+    for row in report["by_minimum_countries"]:
+        lines.append(f"{row['minimum_countries']:>17}    {row['longest_year_count']:>19}    "
+                     f"{row['window_count']:>12}")
     lines.extend([
         "", "Longest qualifying run ending in each requested year",
         "End year    Complete countries that year    Consecutive years",

@@ -28,6 +28,11 @@ class PanelWindowTests(unittest.TestCase):
                 {"start_year": 2019, "end_year": 2020, "country_codes": ["CAN", "USA"]},
                 {"start_year": 2020, "end_year": 2021, "country_codes": ["IND", "USA"]},
             ],
+            "by_minimum_countries": [
+                {"minimum_countries": 1, "longest_year_count": 3, "window_count": 1},
+                {"minimum_countries": 2, "longest_year_count": 2, "window_count": 2},
+                {"minimum_countries": 3, "longest_year_count": 1, "window_count": 1},
+            ],
             "by_end_year": [
                 {"year": 2019, "complete_country_count": 2, "longest_year_count": 1},
                 {"year": 2020, "complete_country_count": 3, "longest_year_count": 2},
@@ -53,6 +58,22 @@ class PanelWindowTests(unittest.TestCase):
         ])
         self.assertEqual([(r["year"], r["longest_year_count"]) for r in result["by_end_year"]],
                          [(2017, 1), (2018, 2), (2020, 1), (2021, 2)])
+        self.assertEqual([r["window_count"] for r in result["by_minimum_countries"]], [2, 2, 1])
+
+    def test_thresholds_count_periods_once_and_discard_shorter_ties(self):
+        # Earlier one-year periods tie until a longer pair arrives. Requiring
+        # one country still counts each interval once, even when three qualify.
+        rows = [*complete(2012, "IND", "CAN"), *complete(2014, "CAN", "IND"),
+                *complete(2016, "USA", "CAN", "IND"), *complete(2017, "USA", "CAN", "IND"),
+                {"year": 2017, "country_code": "BRA", "complete_case": False}]
+        summary = find_panel_windows(rows)["by_minimum_countries"]
+        self.assertEqual([(r["minimum_countries"], r["longest_year_count"], r["window_count"])
+                          for r in summary], [(1, 2, 1), (2, 2, 1), (3, 2, 1), (4, 0, 0)])
+        for row in summary:
+            result = find_panel_windows(rows, row["minimum_countries"])
+            self.assertEqual(result["by_minimum_countries"], summary)
+            self.assertEqual(result["longest_year_count"], row["longest_year_count"])
+            self.assertEqual(len(result["windows"]), row["window_count"])
 
     def test_absent_country_and_incomplete_row_each_interrupt_a_run(self):
         rows = [
@@ -78,6 +99,10 @@ class PanelWindowTests(unittest.TestCase):
             "minimum_countries": 2,
             "longest_year_count": 0,
             "windows": [],
+            "by_minimum_countries": [
+                {"minimum_countries": 1, "longest_year_count": 1, "window_count": 1},
+                {"minimum_countries": 2, "longest_year_count": 0, "window_count": 0},
+            ],
             "by_end_year": [{"year": 2022, "complete_country_count": 1, "longest_year_count": 0}],
         })
         self.assertEqual(find_panel_windows(rows, 1)["windows"], [

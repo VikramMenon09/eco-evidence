@@ -40,6 +40,10 @@ class PanelWindowsReportTests(unittest.TestCase):
         self.assertIsNone(report["requested_min_countries"])
         self.assertEqual((report["minimum_countries"], report["country_count"]), (6, 6))
         self.assertEqual(report["longest_year_count"], 3)
+        self.assertEqual(report["by_minimum_countries"], [
+            {"minimum_countries": k, "longest_year_count": 3, "window_count": 1}
+            for k in range(1, 7)
+        ])
         countries = ["BRA", "CAN", "DEU", "IND", "USA", "ZAF"]
         self.assertEqual(report["windows"], [
             {"start_year": 2019, "end_year": 2021, "country_codes": countries},
@@ -53,6 +57,10 @@ class PanelWindowsReportTests(unittest.TestCase):
         self.assertEqual(len(rows), 30)
         self.assertEqual(sum(row["renewables_status"] == "missing" for row in rows), 12)
         pair = self.result(paths[:2])
+        self.assertEqual(pair["by_minimum_countries"], [
+            {"minimum_countries": k, "longest_year_count": 5, "window_count": 1}
+            for k in range(1, 7)
+        ])
         self.assertEqual(pair["windows"], [
             {"start_year": 2019, "end_year": 2023, "country_codes": countries},
         ])
@@ -114,7 +122,16 @@ class PanelWindowsReportTests(unittest.TestCase):
                 {"start_year": 2019, "end_year": 2022, "country_codes": ["CAN"]},
             ])
             self.assertEqual(report["coverage"], relaxed["coverage"])
+            self.assertEqual(report["by_minimum_countries"], relaxed["by_minimum_countries"])
+            self.assertEqual(report["by_minimum_countries"], [
+                {"minimum_countries": 1, "longest_year_count": 4, "window_count": 1},
+                {"minimum_countries": 2, "longest_year_count": 2, "window_count": 2},
+                {"minimum_countries": 3, "longest_year_count": 0, "window_count": 0},
+            ])
             text = self.run_cli(*arguments([gdp, pop]), "--min-countries", "2").stdout
+            table = text.split(b"Minimum countries    Longest run (years)    Tied periods\n", 1)[1]
+            self.assertEqual([line.split() for line in table.splitlines()[:3]],
+                             [[b"1", b"4", b"1"], [b"2", b"2", b"2"], [b"3", b"0", b"0"]])
             self.assertIn(b"2019-2020  (2)  BRA, CAN", text)
             self.assertIn(b"2021-2022  (2)  CAN, IND", text)
 
@@ -128,6 +145,7 @@ class PanelWindowsReportTests(unittest.TestCase):
         self.assertEqual(len(report["coverage"]["rows"]), 7)
         default = self.run_cli(*args, guarded=False)
         self.assertEqual(default.stdout, self.run_cli(*args, "--format", "text").stdout)
+        self.assertEqual(default.stdout, self.run_cli(*arguments([POP, GDP])).stdout)
         self.assertIn(b"No consecutive window", default.stdout)
         # JSON serialization sorts keys, so compare the actual text commands directly.
         audit = run_panel_audit("panel-coverage", *args)
@@ -142,6 +160,22 @@ class PanelWindowsReportTests(unittest.TestCase):
         self.assertIn(b"2022  (1)  USA", self.run_cli(*args, "--min-countries", "1").stdout)
         self.assertEqual(self.run_cli(*args, "--format", "json").stdout,
                          self.run_cli(*arguments([POP, GDP]), "--format", "json").stdout)
+
+    def test_non_ascii_country_code_is_rejected_before_rendering(self):
+        with TemporaryDirectory() as temp:
+            altered = Path(temp) / "population"
+            shutil.copytree(POP, altered)
+            path = altered / "provenance.json"
+            data = json.loads(path.read_bytes())
+            data["query"]["countries"] = ["USÅ"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+            before = snapshot(altered)
+            for form in ("text", "json"):
+                result = self.run_cli(*arguments([GDP, altered]), "--format", form)
+                self.assertEqual((result.returncode, result.stdout), (2, b""))
+                self.assertNotIn(b"Traceback", result.stderr)
+                self.assertIn(b"ASCII", result.stderr)
+            self.assertEqual(snapshot(altered), before)
 
     def test_untrusted_inputs_fail_without_results_or_source_mutation(self):
         with TemporaryDirectory() as temp:

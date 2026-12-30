@@ -260,6 +260,29 @@ def main():
         if refused.stdout or "Traceback" in refused.stderr or original != snapshot():
             raise RuntimeError("Endpoint changes modified files or accepted reversed years.")
 
+        person_args = ["person-change", "--gdp-bundle", str(study_inputs / "gdp"),
+                       "--population-bundle", str(study_inputs / "population"), "--from-year", "2019"]
+        person_json = run([*person_args, "--to-year", "2023", "--format", "json"]).stdout
+        person_text = run([*person_args, "--to-year", "2023"]).stdout
+        person = json.loads(person_json)
+        brazil = person["rows"][0]
+        if (person["tool_version"] != installed_version or person["summary"]["relative_calculated_count"] != 6
+                or brazil["country_code"] != "BRA" or brazil["from"]["population"]["value"] != "207455459"
+                or brazil["to"]["gdp"]["value"] != "1961080794855.6"
+                or brazil["absolute_change"]["decimal_display"] != "516.5865017789382097795443881"
+                or not person_text.isascii() or "377127921645675677873/730038280804826850" not in person_text):
+            raise RuntimeError("Installed GDP per person comparison lost the source values or exact change.")
+        for output_format, expected in (("json", person_json), ("text", person_text)):
+            module = subprocess.run(
+                [sys.executable, "-I", "-m", "eco_evidence", *person_args, "--to-year", "2023", "--format", output_format],
+                cwd=directory, env=environment, capture_output=True, text=True, timeout=30, check=True,
+            )
+            if module.stdout != expected or module.stderr:
+                raise RuntimeError("Installed person-change and module outputs differ.")
+        refused = run([*person_args, "--to-year", "2019"], expected=2)
+        if refused.stdout or "ascending" not in refused.stderr or "Traceback" in refused.stderr or original != snapshot():
+            raise RuntimeError("GDP per person comparison modified files or accepted equal years.")
+
         inspection = json.loads(run(["inspect", "--bundle", str(bundle), "--baseline",
                                      str(fixture), "--format", "json"]).stdout)
         if (inspection["tool_version"] != installed_version
@@ -491,7 +514,7 @@ def main():
             raise RuntimeError("Annual-mean differences modified the synthetic source archives.")
         if fixture_snapshot() != original_fixtures:
             raise RuntimeError("An installed command changed one of the original example archives.")
-    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, panel-windows, inspect, quality, change, study, climate, climate-inspect, climate-differences, offline replay and preservation passed.")
+    print(f"Installed eco-evidence {installed_version}: fetch, panel, panel-coverage, panel-windows, inspect, quality, change, person-change, study, climate, climate-inspect, climate-differences, offline replay and preservation passed.")
 
 
 if __name__ == "__main__":

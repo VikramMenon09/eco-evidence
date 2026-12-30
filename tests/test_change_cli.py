@@ -34,18 +34,50 @@ def guard(event, args):
         if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
             raise AssertionError("Unexpected writable file")
 sys.addaudithook(guard)
-sys.argv = ["eco-evidence", "change", *sys.argv[1:]]
+sys.argv = ["eco-evidence", *sys.argv[1:]]
 runpy.run_module("eco_evidence", run_name="__main__")
 '''
 
 
 class ChangeCLITests(unittest.TestCase):
-    def run_cli(self, *args):
+    def run_cli(self, *args, command="change"):
         return subprocess.run(
-            [sys.executable, "-c", GUARDED_MAIN, *map(str, args)], cwd=ROOT,
+            [sys.executable, "-c", GUARDED_MAIN, command, *map(str, args)], cwd=ROOT,
             env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="ascii"),
             capture_output=True, timeout=30,
         )
+
+    def test_person_change_is_offline_read_only_and_explains_unavailable_ratios(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gdp = synthetic_bundle(root / "gdp", "gdp", ("USA",), 2020, 2021,
+                                   {("USA", 2020): 0, ("USA", 2021): 12})
+            population = synthetic_bundle(root / "pop", "population", ("USA",), 2020, 2021,
+                                          {("USA", 2020): 4, ("USA", 2021): 0})
+            args = ["--gdp-bundle", gdp, "--population-bundle", population,
+                    "--from-year", "2020", "--to-year", "2021"]
+            for extra in ([], ["--format", "json"]):
+                result = self.run_cli(*args, *extra, command="person-change")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b"")
+                self.assertTrue(result.stdout.isascii())
+                self.assertIn(b"population_zero", result.stdout)
+                self.assertIn(b"endpoint_unavailable", result.stdout)
+                self.assertIn(b"synthetic_fixture", result.stdout)
+            row, = json.loads(result.stdout)["rows"]
+            self.assertEqual(row["from"]["gdp_per_person"]["decimal_display"], "0")
+            self.assertIsNone(row["to"]["gdp_per_person"]["decimal_display"])
+
+    def test_person_change_rejects_mismatches_without_partial_output(self):
+        for population, start, end in [(REAL / "gdp", 2019, 2023), (SYNTHETIC, 2020, 2021),
+                                       (REAL / "population", 2021, 2019), (REAL / "population", 2018, 2021)]:
+            with self.subTest(population=population, start=start, end=end):
+                result = self.run_cli("--gdp-bundle", REAL / "gdp", "--population-bundle", population,
+                                      "--from-year", start, "--to-year", end, "--format", "json",
+                                      command="person-change")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b"")
+                self.assertNotIn(b"Traceback", result.stderr)
 
     def test_default_text_and_json_preserve_all_real_countries_and_lineage(self):
         before = file_snapshot(REAL)

@@ -6,7 +6,7 @@ This toolkit is a data foundation for a long-term research resource. It does not
 
 ## Explore in your browser
 
-[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. In [Global CO₂](https://vikrammenon09.github.io/eco-evidence/#climate), select a bar to inspect the two annual means, their reported uncertainties and the exact difference. The **Year changes** view compares two archived years of total GDP, population or renewable share, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
+[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. In [Global CO₂](https://vikrammenon09.github.io/eco-evidence/#climate), select a bar to inspect the two annual means, their reported uncertainties and the exact difference. The **Year changes** view compares two archived years of total GDP, GDP per person, population or renewable share, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
 
 The interface displays the attributed archives in this repository, not a live feed. Country context is not a company estimate or a causal finding; global atmospheric concentration is not emissions. Downloads retain exact decimal strings and complete coverage, including unavailable observations. See the [interface guide](docs/INTERFACE.md) for local preview, data lineage and scope.
 
@@ -151,7 +151,18 @@ python3 -m eco_evidence change \
 
 Every requested country stays visible with both source cells, absolute change and relative percent change. Renewable-share differences are labeled in percentage points. Missing endpoints are never replaced with nearby years; zero baselines keep their absolute difference and an explicit undefined relative change. Exact fractions accompany rounded decimal displays and original source lineage. Add `--format json` for the structured report. The [endpoint guide](docs/ENDPOINT_CHANGE.md) explains arithmetic, bounds and interpretation; these selected-year differences are not annualized growth or causal effects.
 
-Version 0.11.0 makes these calculations available in the [Year changes browser view](https://vikrammenon09.github.io/eco-evidence/#changes). All 30 combinations of three source indicators and two ascending years in 2019–2023 are calculated at build time by the same endpoint calculation used by this command. The [browser comparison guide](docs/BROWSER_CHANGES.md) explains the filters, downloadable full reports and archive replay.
+### Compare GDP per person
+
+Version 0.15.0 adds [GDP per person changes](docs/PERSON_CHANGE.md). Use the original GDP and population records to see how output per person changed, even in years with missing renewable data.
+
+```sh
+python3 -m eco_evidence person-change \
+  --gdp-bundle examples/output-energy-study/inputs/gdp \
+  --population-bundle examples/output-energy-study/inputs/population \
+  --from-year 2019 --to-year 2023 --format json
+```
+
+In the [Year changes view](https://vikrammenon09.github.io/eco-evidence/#changes), choose **GDP per person**. Expand **Full precision** to see both source values, flags and the exact arithmetic. Each of the four measures offers ten pairs of years from 2019 through 2023. The [browser guide](docs/BROWSER_CHANGES.md) explains how to reproduce any of the 40 downloads offline.
 
 ## Compare adjacent annual CO2 means
 

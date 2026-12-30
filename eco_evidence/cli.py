@@ -20,6 +20,7 @@ from .panel import export_panel
 from .panel_coverage import inspect_panel_coverage
 from .panel_coverage_text import render_panel_coverage_text
 from .panel_windows_report import inspect_panel_windows, render_panel_windows_text
+from .person_change import format_person_change, person_change
 from .quality import quality_bundle, render_quality_text
 from .registry import INDICATORS
 from .study import export_study
@@ -116,10 +117,14 @@ def main(argv=None):
                          help="Complete report on stdout (default: text); flags do not change source values")
     change = commands.add_parser("change", help="Calculate explicit endpoint changes within one World Bank archive offline.")
     change.add_argument("--bundle", type=Path, required=True, help="One World Bank indicator evidence bundle")
-    change.add_argument("--from-year", type=int, required=True, help="Earlier endpoint within the recorded query")
-    change.add_argument("--to-year", type=int, required=True, help="Later endpoint within the recorded query")
-    change.add_argument("--format", choices=("text", "json"), default="text",
-                        help="Complete report on stdout (default: text); no network or archive writes")
+    person = commands.add_parser("person-change", help="Compare GDP per person across two archived years offline.")
+    person.add_argument("--gdp-bundle", type=Path, required=True, help="GDP in constant 2015 US dollars")
+    person.add_argument("--population-bundle", type=Path, required=True, help="Total population for the same query")
+    for comparison in (change, person):
+        comparison.add_argument("--from-year", type=int, required=True, help="Earlier year in the recorded query")
+        comparison.add_argument("--to-year", type=int, required=True, help="Later year in the recorded query")
+        comparison.add_argument("--format", choices=("text", "json"), default="text",
+                                help="Complete report on stdout (default: text)")
     study = commands.add_parser("study", help="Compare output per person with renewable energy shares offline.")
     study.add_argument("--gdp-bundle", type=Path, required=True)
     study.add_argument("--population-bundle", type=Path, required=True)
@@ -138,10 +143,15 @@ def main(argv=None):
                     if args.format == "json" else render_climate_differences_text(report))
             _write_report_stdout(text.encode("ascii"))
             return 0
-        if args.command == "change":
-            report = endpoint_change(args.bundle, args.from_year, args.to_year)
+        if args.command in ("change", "person-change"):
+            if args.command == "person-change":
+                report = person_change(args.gdp_bundle, args.population_bundle, args.from_year, args.to_year)
+                render = format_person_change
+            else:
+                report = endpoint_change(args.bundle, args.from_year, args.to_year)
+                render = render_change_text
             text = (json.dumps(report, indent=2, sort_keys=True) + "\n"
-                    if args.format == "json" else render_change_text(report))
+                    if args.format == "json" else render(report))
             _write_report_stdout(text.encode("ascii"))
             return 0
         if args.command == "panel-windows":

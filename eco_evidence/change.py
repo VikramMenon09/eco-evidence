@@ -70,12 +70,15 @@ def _not_calculated(reason, unit):
 def _calculated(value, unit):
     try:
         with localcontext(_decimal_context()):
-            display = str(Decimal(value.numerator) / Decimal(value.denominator))
+            numerator, denominator = Decimal(value.numerator), Decimal(value.denominator)
+            display = str(numerator / denominator)
     except DecimalException as exc:
         raise EvidenceError("Endpoint result exceeds the supported decimal display range.") from exc
     return {"status": "calculated", "reason": None,
-            "exact_numerator": str(value.numerator),
-            "exact_denominator": str(value.denominator),
+            # A 640-digit int-to-string limit can be configured in Python.
+            # Four bounded operands can exceed it. Decimal conversion is exact.
+            "exact_numerator": format(numerator, "f"),
+            "exact_denominator": format(denominator, "f"),
             "decimal_display": display, "unit": unit}
 
 

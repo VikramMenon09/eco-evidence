@@ -24,6 +24,7 @@ from eco_evidence.climate import ClimateQuery, export_climate
 from eco_evidence.climate_differences import annual_mean_differences
 from eco_evidence.core import EvidenceError, read_bounded_file
 from eco_evidence.inspection import inspect_bundle
+from eco_evidence.person_change import person_change
 from eco_evidence.study import export_study
 
 
@@ -106,7 +107,7 @@ def _study(root, temporary):
         # Inspect the newly reconstructed embedded snapshots, so the public
         # metadata and packaged records describe the same validated bytes.
         sources.append({"alias": alias, **{key: overview[key] for key in (
-            "query", "indicator", "source", "counts", "raw_sources", "licensing",
+            "query", "indicator", "source", "counts", "raw_sources", "licensing", "original_manifest_sha256",
         )}})
     complete_years = [item["year"] for item in summary["by_year"]
                       if item["pair_complete_count"] == item["row_count"]]
@@ -153,7 +154,8 @@ def _changes(study_directory, years):
     # Their manifest hashes bind each report to that exact packaged input, not
     # to the earlier input manifest or an independently rebuilt copy.
     reports = []
-    for alias in ALIASES:
+    inputs = study_directory / "inputs"
+    for alias in (*ALIASES, "gdp_per_person"):
         for from_year in years:
             for to_year in years:
                 if from_year >= to_year:
@@ -161,7 +163,9 @@ def _changes(study_directory, years):
                 reports.append({
                     "alias": alias, "from_year": from_year, "to_year": to_year,
                     "download": f"downloads/changes/{alias}-{from_year}-{to_year}.json",
-                    "report": endpoint_change(study_directory / "inputs" / alias, from_year, to_year),
+                    "report": (person_change(inputs / "gdp", inputs / "population", from_year, to_year)
+                               if alias == "gdp_per_person"
+                               else endpoint_change(inputs / alias, from_year, to_year)),
                 })
     return {"schema_version": 1, "default_indicator": "renewables",
             "default_from_year": 2019, "default_to_year": 2021, "reports": reports}

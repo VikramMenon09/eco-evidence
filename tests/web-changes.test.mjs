@@ -16,10 +16,10 @@ const archive = JSON.parse(readFileSync(join(temporary, 'site/data.json'), 'utf8
 const fixture = () => structuredClone(archive);
 const rowMarkup = (markup) => [...markup.matchAll(/<tr data-change-country="[^>]+>[\s\S]*?<\/tr>/g)].map(([row]) => row);
 
-test('all 30 Python-built choices validate and link to their exact full report', () => {
+test('all 40 Python-built choices validate and link to their exact full report', () => {
   const data = validateChanges(validateEvidence(fixture()));
   const before = structuredClone(data);
-  assert.equal(data.changes.reports.length, 30);
+  assert.equal(data.changes.reports.length, 40);
   for (const entry of data.changes.reports) {
     const { rows } = selectChange(data, entry.alias, entry.from_year, entry.to_year);
     assert.equal(rows.length, 6);
@@ -28,7 +28,14 @@ test('all 30 Python-built choices validate and link to their exact full report',
     assert.equal(rowMarkup(markup).length, 6);
     assert.ok(markup.includes(`href="./${entry.download}" download`));
     assert.ok(markup.includes(`--from-year ${entry.from_year} --to-year ${entry.to_year} --format json`));
-    assert.ok(markup.includes(`--bundle country-study/inputs/${entry.alias}`));
+    if (entry.alias === 'gdp_per_person') {
+      assert.match(markup, /python3 -m eco_evidence person-change/);
+      assert.match(markup, /--gdp-bundle country-study\/inputs\/gdp/);
+      assert.match(markup, /--population-bundle country-study\/inputs\/population/);
+      assert.doesNotMatch(markup, /--bundle country-study\/inputs\/gdp_per_person/);
+    } else {
+      assert.ok(markup.includes(`--bundle country-study/inputs/${entry.alias}`));
+    }
     assert.doesNotMatch(markup, /\n\+  --/);
   }
   assert.deepEqual(data, before);
@@ -78,12 +85,81 @@ test('total GDP and population keep source units and source values', () => {
 
 test('filters reject unsupported choices and expose only ascending year options', () => {
   const data = fixture();
-  for (const selection of [['renewables', 2021, 2021], ['gdp', 2023, 2019], ['gdp_per_person', 2019, 2021], ['gdp', 2018, 2021], ['gdp', 2019, 2021, 'XYZ']]) {
+  for (const selection of [['renewables', 2021, 2021], ['gdp', 2023, 2019], ['income', 2019, 2021], ['gdp', 2018, 2021], ['gdp', 2019, 2021, 'XYZ']]) {
     assert.throws(() => selectChange(data, ...selection));
   }
   const markup = changeMarkup(data, 'gdp', 2021, 2022);
   assert.deepEqual([...markup.match(/<select id="change-from">([\s\S]*?)<\/select>/)[1].matchAll(/value="(\d+)"/g)].map((match) => Number(match[1])), [2019, 2020, 2021]);
   assert.deepEqual([...markup.match(/<select id="change-to">([\s\S]*?)<\/select>/)[1].matchAll(/value="(\d+)"/g)].map((match) => Number(match[1])), [2022, 2023]);
+});
+
+test('GDP per person stays available without renewable data and exposes both exact ratios and inputs', () => {
+  const data = fixture();
+  const markup = changeMarkup(data, 'gdp_per_person', 2019, 2023, 'BRA');
+  assert.equal(rowMarkup(markup).length, 1);
+  assert.match(rowMarkup(markup)[0], />8,771\.44<.*>9,288\.03<.*>516\.59<.*>5\.89</);
+  assert.match(markup, /1 of 1 with both endpoints available/);
+  assert.match(markup, /all 6 countries for 2019–2023/);
+  assert.match(markup, /constant 2015 US\$ per person/);
+  assert.match(markup, /Derived value/);
+  assert.doesNotMatch(markup, /Source value|Endpoint unavailable|undefined/);
+  assert.match(markup, /Exact: 90984160884969 \/ 10372772950/);
+  assert.match(markup, /Exact: 3268467991426 \/ 351901215/);
+  assert.match(markup, /Exact: 377127921645675677873 \/ 730038280804826850/);
+  const { rows } = selectChange(data, 'gdp_per_person', 2019, 2023, 'BRA');
+  for (const cell of [rows[0].from, rows[0].to]) {
+    for (const alias of ['gdp', 'population']) assert.ok(markup.includes(cell[alias].value));
+  }
+  assert.equal([...markup.matchAll(/tabindex="0" role="region" aria-label=/g)].length, 3);
+});
+
+test('paired inputs, study values and summary counts must agree across all comparisons', () => {
+  const mutations = [
+    (r) => { delete r.inputs.population; },
+    (r) => { r.inputs.gdp.original_manifest_sha256 = 'a'.repeat(64); },
+    (r) => { r.inputs.population.licensing.scope = ''; },
+    (r) => { r.inputs.population = r.inputs.gdp; },
+    (r) => { delete r.methodology.gdp_per_person; },
+    (r) => { r.rows[0].from.population.source_obs_status = 'X'; },
+    (r) => { r.rows[0].to.gdp.value = '100'; },
+    (r) => { r.rows[0].to.year = 2022; },
+    (r) => { r.rows[0].from.gdp_per_person.decimal_display = '8771.440512921764088165064869'; },
+    (r) => { r.rows[0].from.gdp_per_person.exact_denominator = '0'; },
+    (r) => { r.rows[0].to.gdp_per_person.unit = 'people'; },
+    (r) => { r.rows[0].from.gdp_per_person.reason = 'population_zero'; },
+    (r) => { r.summary.endpoint_status_counts.to.calculated = 2; },
+    (r) => { r.summary.relative_not_calculated_counts.zero_baseline = 1; },
+  ];
+  const data = fixture();
+  const entry = selectChange(data, 'gdp_per_person', 2019, 2023).entry;
+  const original = entry.report;
+  for (const mutate of mutations) {
+    entry.report = structuredClone(original);
+    mutate(entry.report);
+    assert.throws(() => validateChanges(data));
+  }
+  entry.report = original;
+  original.rows[0].from.gdp_per_person.decimal_display += '0';
+  validateChanges(data);
+});
+
+test('synthetic missing inputs remain distinct and both original provider flags are escaped', () => {
+  const data = fixture();
+  const { rows } = selectChange(data, 'gdp_per_person', 2019, 2023, 'BRA');
+  const row = rows[0];
+  const missing = (reason) => ({ status: 'not_calculated', reason });
+  row.from.gdp_per_person = missing('gdp_missing;population_not_returned');
+  row.to.gdp_per_person = missing('population_zero');
+  row.absolute_change = row.relative_change_percent = missing('endpoint_unavailable');
+  row.from.gdp.source_obs_status = '<img src=x>';
+  row.to.population.source_obs_status = '<script>';
+  const markup = changeMarkup(data, 'gdp_per_person', 2019, 2023, 'BRA');
+  assert.match(rowMarkup(markup)[0], /GDP missing · Population not returned/);
+  assert.match(rowMarkup(markup)[0], /Population is zero/);
+  assert.match(markup, /0 of 1 with both endpoints available/);
+  assert.doesNotMatch(markup, /<img|<script|undefined/);
+  assert.match(markup, /&lt;img/);
+  assert.match(markup, /&lt;script/);
 });
 
 test('partial matrices, mismatched source cells and unsafe downloads fail validation', () => {

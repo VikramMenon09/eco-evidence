@@ -22,6 +22,7 @@ from zipfile import ZipFile
 from eco_evidence.climate import ClimateQuery, export_climate
 from eco_evidence.change import endpoint_change
 from eco_evidence.core import EvidenceError
+from eco_evidence.person_change import person_change
 from eco_evidence.study import export_study
 
 
@@ -194,32 +195,40 @@ class SiteBuildTests(unittest.TestCase):
     def test_every_endpoint_download_replays_from_the_exact_packaged_inputs(self):
         before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
         output, receipt, data = self.build()
-        self.assertEqual(receipt["change_reports"], 30)
+        self.assertEqual(receipt["change_reports"], 40)
         changes = data["changes"]
         self.assertEqual({key: value for key, value in changes.items() if key != "reports"}, {
             "schema_version": 1, "default_indicator": "renewables",
             "default_from_year": 2019, "default_to_year": 2021,
         })
         self.assertEqual([(item["alias"], item["from_year"], item["to_year"]) for item in changes["reports"]],
-                         [(alias, start, end) for alias in ("gdp", "population", "renewables")
+                         [(alias, start, end) for alias in ("gdp", "population", "renewables", "gdp_per_person")
                           for start, end in combinations(range(2019, 2024), 2)])
         unpacked = self.temporary / "change-inputs"
         with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
             archive.extractall(unpacked)
         for item in changes["reports"]:
             with self.subTest(alias=item["alias"], start=item["from_year"], end=item["to_year"]):
-                directory = unpacked / "country-study/inputs" / item["alias"]
-                expected = endpoint_change(directory, item["from_year"], item["to_year"])
+                inputs = unpacked / "country-study/inputs"
+                years = item["from_year"], item["to_year"]
+                if item["alias"] == "gdp_per_person":
+                    expected = person_change(inputs / "gdp", inputs / "population", *years)
+                    self.assertEqual(set(expected["inputs"]), {"gdp", "population"})
+                    overviews = expected["inputs"]
+                else:
+                    expected = endpoint_change(inputs / item["alias"], *years)
+                    overviews = {item["alias"]: expected["input"]}
                 self.assertEqual(item["report"], expected)
                 expected_path = f"downloads/changes/{item['alias']}-{item['from_year']}-{item['to_year']}.json"
                 self.assertEqual(item["download"], expected_path)
                 self.assertEqual((output / expected_path).read_bytes(),
                                  (json.dumps(expected, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-                self.assertEqual(expected["input"]["original_manifest_sha256"],
-                                 hashlib.sha256((directory / "provenance.json").read_bytes()).hexdigest())
-                source = next(source for source in data["study"]["sources"] if source["alias"] == item["alias"])
-                for field in ("indicator", "source", "raw_sources", "licensing"):
-                    self.assertEqual(expected["input"][field], source[field])
+                for alias, overview in overviews.items():
+                    manifest = (inputs / alias / "provenance.json").read_bytes()
+                    self.assertEqual(overview["original_manifest_sha256"], hashlib.sha256(manifest).hexdigest())
+                    source = next(source for source in data["study"]["sources"] if source["alias"] == alias)
+                    for field in ("indicator", "source", "raw_sources", "licensing"):
+                        self.assertEqual(overview[field], source[field])
         self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()})
 
     def test_cli_replays_available_and_missing_endpoint_downloads_byte_for_byte(self):
@@ -239,12 +248,48 @@ class SiteBuildTests(unittest.TestCase):
                 self.assertEqual(result.stdout,
                                  (output / f"downloads/changes/renewables-2019-{year}.json").read_bytes())
 
-    def test_endpoint_matrix_retains_every_source_cell_and_exact_arithmetic(self):
+    def test_person_downloads_replay_on_cli_and_use_unrounded_source_values(self):
+        output, _, data = self.build()
+        with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
+            archive.extractall(self.temporary / "person-replay")
+        inputs = self.temporary / "person-replay/country-study/inputs"
+        source = {(row["country_code"], row["year"]): row for row in data["study"]["rows"]}
+        checked = 0
+        for start, end in combinations(range(2019, 2024), 2):
+            result = subprocess.run([
+                sys.executable, "-m", "eco_evidence", "person-change",
+                "--gdp-bundle", str(inputs / "gdp"), "--population-bundle", str(inputs / "population"),
+                "--from-year", str(start), "--to-year", str(end), "--format", "json",
+            ], cwd=ROOT, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b"")
+            self.assertEqual(result.stdout, (output / f"downloads/changes/gdp_per_person-{start}-{end}.json").read_bytes())
+            for row in json.loads(result.stdout)["rows"]:
+                ratios = []
+                for key, year in (("from", start), ("to", end)):
+                    original = source[row["country_code"], year]
+                    for alias in ("gdp", "population"):
+                        for field in ("value", "status", "unit", "country_name", "source_obs_status"):
+                            self.assertEqual(row[key][alias][field], original[f"{alias}_{field}"])
+                    ratios.append(Fraction(original["gdp_value"]) / Fraction(original["population_value"]))
+                delta = ratios[1] - ratios[0]
+                for quantity, value in ((row["from"]["gdp_per_person"], ratios[0]),
+                                        (row["to"]["gdp_per_person"], ratios[1]),
+                                        (row["absolute_change"], delta),
+                                        (row["relative_change_percent"], 100 * delta / ratios[0])):
+                    self.assertEqual((quantity["exact_numerator"], quantity["exact_denominator"]),
+                                     (str(value.numerator), str(value.denominator)))
+                checked += 1
+        self.assertEqual(checked, 60)
+
+    def test_single_indicator_matrix_retains_every_source_cell_and_exact_arithmetic(self):
         _, _, data = self.build()
         source_rows = {(row["country_code"], row["year"]): row for row in data["study"]["rows"]}
         calculated = unavailable = 0
         for item in data["changes"]["reports"]:
             alias, report = item["alias"], item["report"]
+            if alias == "gdp_per_person":
+                continue
             self.assertEqual([row["country_code"] for row in report["rows"]], builder.COUNTRIES)
             self.assertEqual(report["summary"]["country_count"], 6)
             for row in report["rows"]:
@@ -287,6 +332,10 @@ class SiteBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "selected endpoint"):
                 builder.build_site(output, root=self.root)
         self.assertFalse(output.parent.exists())
+        with patch.object(builder, "person_change", side_effect=EvidenceError("invalid paired input")):
+            with self.assertRaisesRegex(EvidenceError, "invalid paired input"):
+                builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
         with patch.object(builder, "MAX_DATA_BYTES", 100_000):
             with self.assertRaisesRegex(EvidenceError, "Public site data exceeds"):
                 builder.build_site(output, root=self.root)
@@ -323,8 +372,13 @@ class SiteBuildTests(unittest.TestCase):
             with ZipFile(output / data["climate"]["downloads"]["bundle"]) as archive:
                 hashes["climate"] = hashlib.sha256(archive.read("global-co2/provenance.json")).hexdigest()
             manifest_hashes.append(hashes)
+            for source in data["study"]["sources"]:
+                self.assertEqual(source.pop("original_manifest_sha256"), hashes[source["alias"]])
             for item in data["changes"]["reports"]:
-                self.assertEqual(item["report"]["input"].pop("original_manifest_sha256"), hashes[item["alias"]])
+                report = item["report"]
+                inputs = report["inputs"] if item["alias"] == "gdp_per_person" else {item["alias"]: report["input"]}
+                for alias, overview in inputs.items():
+                    self.assertEqual(overview.pop("original_manifest_sha256"), hashes[alias])
             climate_input = data["climate"]["differences"]["input"]
             self.assertEqual(climate_input.pop("original_manifest_sha256"), hashes["climate"])
             # Complete report lineage binds to the particular packaged export.

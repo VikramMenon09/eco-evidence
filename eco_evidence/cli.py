@@ -134,7 +134,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "indicators":
         for item in INDICATORS:
-            print(f"{item.alias:12} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
+            print(f"{item.alias:13} {item.code:18} {item.unit}\n  {item.name}\n  {item.metadata_url}")
         return 0
     try:
         if args.command == "climate-differences":

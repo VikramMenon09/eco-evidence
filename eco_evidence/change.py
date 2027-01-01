@@ -9,6 +9,7 @@ from . import __version__
 from .archive import read_bundle
 from .core import EvidenceError, MAX_BYTES
 from .inspection import _bounded_json, _overview
+from .registry import get_indicator
 
 MAX_REPORT_BYTES = MAX_BYTES
 MAX_COEFFICIENT_DIGITS = 256
@@ -86,7 +87,7 @@ def _methodology():
     return {
         "row_universe": "Every country in the archive's recorded query, sorted by country code, with both selected source rows retained regardless of availability.",
         "endpoint_selection": "Use exactly from_year and to_year within the recorded query. No nearest-year, intermediate-year or other-year substitution is permitted.",
-        "absolute_change": "to.value - from.value when both endpoints are available. Units are the source unit, except renewable-energy share differences use percentage points.",
+        "absolute_change": "to.value - from.value when both endpoints are available. Differences in percentage shares use percentage points. Other measures retain their source units.",
         "relative_change_percent": "(to.value - from.value) / from.value * 100, in %, only when both endpoints are available and from.value is positive. Missing or omitted endpoints take reason endpoint_unavailable; otherwise a zero start takes zero_baseline and a negative start takes negative_baseline.",
         "numeric_representation": {
             "authoritative": "exact_numerator / exact_denominator",
@@ -123,8 +124,8 @@ def endpoint_change(bundle_path, from_year, to_year):
         if not query.start_year <= from_year < to_year <= query.end_year:
             raise EvidenceError("Both endpoint years must be within the archive's recorded query.")
         indexed = {(row["country_code"], row["year"]): row for row in archive["rows"]}
-        unit = ("percentage points" if archive["alias"] == "renewables"
-                else archive["provenance"]["indicator"]["unit"])
+        indicator = get_indicator(query.indicator)
+        unit = "percentage points" if indicator.percentage_share else indicator.unit
         rows = []
         for country in sorted(query.countries):
             before = dict(indexed[(country, from_year)])

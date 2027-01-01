@@ -6,7 +6,7 @@ This toolkit is a data foundation for a long-term research resource. It does not
 
 ## Explore in your browser
 
-[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. In [Global CO₂](https://vikrammenon09.github.io/eco-evidence/#climate), select a bar to inspect the two annual means, their reported uncertainties and the exact difference. The **Year changes** view compares two archived years of total GDP, GDP per person, population or renewable share, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
+[Open EcoEvidence](https://vikrammenon09.github.io/eco-evidence/) to explore the archived six-country output/renewable-energy study and NOAA's global annual CO₂ record. Choose a year and country, read the values and their missing-data labels, and download the full CSV or a replayable evidence bundle. In [Global CO₂](https://vikrammenon09.github.io/eco-evidence/#climate), select a bar to inspect the two annual means, their reported uncertainties and the exact difference. The **Year changes** view compares two archived years of total GDP, GDP per person, population, renewable energy share or manufacturing share of GDP, with exact comparison downloads. Source dates and units stay visible; definitions, exact values and reproduction instructions are available when needed.
 
 The interface displays the attributed archives in this repository, not a live feed. Country context is not a company estimate or a causal finding; global atmospheric concentration is not emissions. Downloads retain exact decimal strings and complete coverage, including unavailable observations. See the [interface guide](docs/INTERFACE.md) for local preview, data lineage and scope.
 
@@ -35,15 +35,16 @@ Installation needs the build backend; running `python3 -m eco_evidence` directly
 
 ## Reviewed indicator registry
 
-Official metadata was checked on **22 November 2026**. Online runs fetch current country and indicator metadata; offline runs validate the archived metadata. Indicator names and source IDs are checked against the registry, and each observation's indicator name must match. The API's `unit` field is blank for these series, so the registry explicitly records units derived from official names and definitions. Both metadata and observation unit fields must remain blank; a changed name or unit field stops export for review. Definition changes not reflected in these fields still need source review.
+The registry records a separate metadata review date for each series. Manufacturing was checked on **1 January 2027** and the original three series on **22 November 2026**. Online runs fetch current country and indicator metadata; offline runs validate the archived metadata. Indicator names and source IDs are checked against the registry, and each observation's indicator name must match. The API's `unit` field is blank for these series, so the registry explicitly records units derived from official names and definitions. Both metadata and observation unit fields must remain blank; a changed name or unit field stops export for review. Definition changes not reflected in these fields still need source review.
 
 | Alias | World Bank code | Unit | Meaning and scope |
 | --- | --- | --- | --- |
 | `gdp` | `NY.GDP.MKTP.KD` | constant 2015 US$ | Annual domestic output in constant prices; total GDP, not per capita or PPP. [Official metadata](https://api.worldbank.org/v2/indicator/NY.GDP.MKTP.KD?format=json) |
 | `population` | `SP.POP.TOTL` | people | Total midyear population estimate under the source's residency definition. [Official metadata](https://api.worldbank.org/v2/indicator/SP.POP.TOTL?format=json) |
 | `renewables` | `EG.FEC.RNEW.ZS` | % of total final energy consumption | Renewable share of final energy consumption; not the renewable share of electricity generation. [Official metadata](https://api.worldbank.org/v2/indicator/EG.FEC.RNEW.ZS?format=json) |
+| `manufacturing` | `NV.IND.MANF.ZS` | % of GDP | Manufacturing value added as a share of domestic output. [Official metadata](https://api.worldbank.org/v2/indicator/NV.IND.MANF.ZS?format=json) |
 
-All three use World Development Indicators, source ID `2`. Original providers are retained in each bundle. The renewable series metadata credits the IEA; population and GDP combine several official sources. Availability varies by indicator, country and year. The latest calendar year may have no reported values, and source revisions can change earlier years.
+All four use World Development Indicators, source ID `2`. Original providers are retained in each bundle. The renewable series metadata credits the IEA; population and GDP combine several official sources. Availability varies by indicator, country and year. The latest calendar year may have no reported values, and source revisions can change earlier years.
 
 ## Output contract
 
@@ -149,7 +150,7 @@ python3 -m eco_evidence change \
   --from-year 2019 --to-year 2021
 ```
 
-Every requested country stays visible with both source cells, absolute change and relative percent change. Renewable-share differences are labeled in percentage points. Missing endpoints are never replaced with nearby years; zero baselines keep their absolute difference and an explicit undefined relative change. Exact fractions accompany rounded decimal displays and original source lineage. Add `--format json` for the structured report. The [endpoint guide](docs/ENDPOINT_CHANGE.md) explains arithmetic, bounds and interpretation; these selected-year differences are not annualized growth or causal effects.
+Every requested country stays visible with both source cells, absolute change and relative percent change. Both manufacturing and renewable share differences use percentage points. Missing endpoints are never replaced with nearby years; zero baselines keep their absolute difference and an explicit undefined relative change. Exact fractions accompany rounded decimal displays and original source lineage. Add `--format json` for the structured report. The [endpoint guide](docs/ENDPOINT_CHANGE.md) explains arithmetic, bounds and interpretation; these selected-year differences are not annualized growth or causal effects.
 
 ### Compare GDP per person
 
@@ -162,7 +163,26 @@ python3 -m eco_evidence person-change \
   --from-year 2019 --to-year 2023 --format json
 ```
 
-In the [Year changes view](https://vikrammenon09.github.io/eco-evidence/#changes), choose **GDP per person**. Expand **Full precision** to see both source values, flags and the exact arithmetic. Each of the four measures offers ten pairs of years from 2019 through 2023. The [browser guide](docs/BROWSER_CHANGES.md) explains how to reproduce any of the 40 downloads offline.
+In the [Year changes view](https://vikrammenon09.github.io/eco-evidence/#changes), choose **GDP per person**. Expand **Full precision** to see both source values, flags and the exact arithmetic. Each of the five measures offers ten pairs of years from 2019 through 2023. The [browser guide](docs/BROWSER_CHANGES.md) explains how to reproduce any of the 50 downloads offline.
+
+### Compare manufacturing shares
+
+Version 0.16.0 adds [manufacturing value added as a share of GDP](docs/MANUFACTURING.md).
+In [Year changes](https://vikrammenon09.github.io/eco-evidence/#changes),
+choose **Manufacturing share of GDP**. The separate [World Bank
+archive](examples/manufacturing-share/ATTRIBUTION.md) contains 29 values
+and one explicit null for Canada in 2023. Compare the shares offline with
+
+```sh
+python3 -m eco_evidence change --bundle examples/manufacturing-share \
+  --from-year 2019 --to-year 2023
+```
+
+Brazil's share increased by 2.92 percentage points, about 28.27% relative
+to its 2019 share. The [worked comparison](docs/MANUFACTURING.md) shows
+how to find the 18 country-years with both manufacturing and renewable
+energy data. These shares measure different things and cannot establish
+how much renewable energy factories use.
 
 ## Compare adjacent annual CO2 means
 

@@ -1,0 +1,31 @@
+country_code,country_name,year,indicator_code,indicator_name,value,unit,status,source_obs_status,data_origin
+BRA,Brazil,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.3325005328998,% of GDP,available,,worldbank_api
+BRA,Brazil,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.692931568332,% of GDP,available,,worldbank_api
+BRA,Brazil,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",11.9043730112478,% of GDP,available,,worldbank_api
+BRA,Brazil,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",13.0740816282273,% of GDP,available,,worldbank_api
+BRA,Brazil,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",13.2531636224002,% of GDP,available,,worldbank_api
+CAN,Canada,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",9.60892439729457,% of GDP,available,,worldbank_api
+CAN,Canada,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",9.30201767236546,% of GDP,available,,worldbank_api
+CAN,Canada,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",9.52909382513616,% of GDP,available,,worldbank_api
+CAN,Canada,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",9.32446695410476,% of GDP,available,,worldbank_api
+CAN,Canada,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",,% of GDP,missing,,worldbank_api
+DEU,Germany,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",19.2030087445856,% of GDP,available,,worldbank_api
+DEU,Germany,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",18.4043914459969,% of GDP,available,,worldbank_api
+DEU,Germany,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",18.4359926637922,% of GDP,available,,worldbank_api
+DEU,Germany,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",18.2461109601235,% of GDP,available,,worldbank_api
+DEU,Germany,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",18.6198832883267,% of GDP,available,,worldbank_api
+IND,India,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",13.4558075633394,% of GDP,available,,worldbank_api
+IND,India,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",14.1204853576923,% of GDP,available,,worldbank_api
+IND,India,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",14.3770288531286,% of GDP,available,,worldbank_api
+IND,India,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",13.3049903740366,% of GDP,available,,worldbank_api
+IND,India,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",13.2738094535561,% of GDP,available,,worldbank_api
+USA,United States,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.5307887443917,% of GDP,available,,worldbank_api
+USA,United States,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.1034461254568,% of GDP,available,,worldbank_api
+USA,United States,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.1882583171079,% of GDP,available,,worldbank_api
+USA,United States,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.2513512577849,% of GDP,available,,worldbank_api
+USA,United States,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",10.1573747307635,% of GDP,available,,worldbank_api
+ZAF,South Africa,2019,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",11.8183750532885,% of GDP,available,,worldbank_api
+ZAF,South Africa,2020,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",11.1912907332503,% of GDP,available,,worldbank_api
+ZAF,South Africa,2021,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",11.5477735050062,% of GDP,available,,worldbank_api
+ZAF,South Africa,2022,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",11.8805128106527,% of GDP,available,,worldbank_api
+ZAF,South Africa,2023,NV.IND.MANF.ZS,"Manufacturing, value added (% of GDP)",12.1453663977773,% of GDP,available,,worldbank_api

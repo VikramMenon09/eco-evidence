@@ -15,7 +15,7 @@ MAX_REPORT_BYTES = MAX_BYTES
 STATUSES = ("available", "missing", "not_returned")
 GAP_POSITIONS = ("leading", "internal", "trailing", "all_unavailable")
 RANGE_BOUNDS = {"gdp": ("0", None), "population": ("0", None),
-                "renewables": ("0", "100")}
+                "renewables": ("0", "100"), "manufacturing": ("0", "100")}
 RANGE_FLAGS = ("value_below_minimum", "value_above_maximum")
 FLAG_DEFINITIONS = {
     "value_below_minimum": "Available value is strictly below the project's inclusive minimum.",

@@ -19,11 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eco_evidence import __version__
+from eco_evidence.archive import read_bundle
 from eco_evidence.change import endpoint_change
 from eco_evidence.climate import ClimateQuery, export_climate
 from eco_evidence.climate_differences import annual_mean_differences
-from eco_evidence.core import EvidenceError, read_bounded_file
+from eco_evidence.core import EvidenceError, Query, export_bundle, read_bounded_file
 from eco_evidence.inspection import inspect_bundle
+from eco_evidence.panel import _FrozenReader
 from eco_evidence.person_change import person_change
 from eco_evidence.study import export_study
 
@@ -44,6 +46,11 @@ REQUIRED_ASSETS = (
 STUDY_DOWNLOADS = {
     "csv": "downloads/study.csv", "bundle": "downloads/country-study.zip",
     "provenance": "downloads/study-provenance.json", "attribution": "downloads/country-ATTRIBUTION.md",
+}
+MANUFACTURING_DOWNLOADS = {
+    "csv": "downloads/manufacturing-share.csv", "bundle": "downloads/manufacturing-share.zip",
+    "provenance": "downloads/manufacturing-provenance.json",
+    "attribution": "downloads/manufacturing-ATTRIBUTION.md",
 }
 CLIMATE_DOWNLOADS = {
     "csv": "downloads/global-co2.csv", "bundle": "downloads/global-co2.zip",
@@ -149,13 +156,32 @@ def _climate(root, temporary):
     }, output, attribution
 
 
-def _changes(study_directory, years):
-    # Read the reconstructed snapshots that will travel in country-study.zip.
+def _manufacturing(root, temporary):
+    # The manufacturing extract has its own retrieval dates and attribution.
+    # Keep it separate from the inputs and calculations of the original study.
+    source = root / "examples/manufacturing-share"
+    archive = read_bundle(source)
+    if (archive["query"] != Query("manufacturing", tuple(COUNTRIES), 2019, 2023)
+            or archive["provenance"]["data_origin"] != "worldbank_api"):
+        raise EvidenceError("The public manufacturing archive must match the six-country 2019–2023 WDI extract.")
+    output = temporary / "manufacturing-share"
+    export_bundle(archive["query"], _FrozenReader(archive["snapshots"]), output)
+    attribution = _read_asset(source, "ATTRIBUTION.md", MAX_ATTRIBUTION_BYTES)
+    (output / "ATTRIBUTION.md").write_bytes(attribution)
+    return {
+        "source": inspect_bundle(output)["bundle"], "rows": _read_rows(output / "data.csv"),
+        "downloads": dict(MANUFACTURING_DOWNLOADS),
+    }, output, attribution
+
+
+def _changes(study_directory, manufacturing_directory, years):
+    # Read the reconstructed snapshots that travel in the two source ZIPs.
     # Their manifest hashes bind each report to that exact packaged input, not
     # to the earlier input manifest or an independently rebuilt copy.
     reports = []
-    inputs = study_directory / "inputs"
-    for alias in (*ALIASES, "gdp_per_person"):
+    inputs = {alias: study_directory / "inputs" / alias for alias in ALIASES}
+    inputs["manufacturing"] = manufacturing_directory
+    for alias in (*ALIASES, "gdp_per_person", "manufacturing"):
         for from_year in years:
             for to_year in years:
                 if from_year >= to_year:
@@ -163,9 +189,9 @@ def _changes(study_directory, years):
                 reports.append({
                     "alias": alias, "from_year": from_year, "to_year": to_year,
                     "download": f"downloads/changes/{alias}-{from_year}-{to_year}.json",
-                    "report": (person_change(inputs / "gdp", inputs / "population", from_year, to_year)
+                    "report": (person_change(inputs["gdp"], inputs["population"], from_year, to_year)
                                if alias == "gdp_per_person"
-                               else endpoint_change(inputs / alias, from_year, to_year)),
+                               else endpoint_change(inputs[alias], from_year, to_year)),
                 })
     return {"schema_version": 1, "default_indicator": "renewables",
             "default_from_year": 2019, "default_to_year": 2021, "reports": reports}
@@ -189,9 +215,11 @@ def build_site(output, *, root=ROOT):
         temporary = Path(workspace)
         study, study_directory, study_attribution = _study(root, temporary)
         climate, climate_directory, climate_attribution = _climate(root, temporary)
-        changes = _changes(study_directory, study["years"])
+        manufacturing, manufacturing_directory, manufacturing_attribution = _manufacturing(root, temporary)
+        changes = _changes(study_directory, manufacturing_directory, study["years"])
         public_data = _json_bytes({"schema_version": 1, "tool_version": __version__,
-                                  "study": study, "climate": climate, "changes": changes})
+                                  "study": study, "climate": climate, "manufacturing": manufacturing,
+                                  "changes": changes})
         report_downloads = {item["download"]: _json_bytes(item["report"]) for item in changes["reports"]}
         report_downloads[climate["downloads"]["differences"]] = _json_bytes(climate["differences"])
         # Inputs are validated before the destination parent or staging folder
@@ -210,6 +238,7 @@ def build_site(output, *, root=ROOT):
                 (staging / relative).write_bytes(content)
             for bundle, directory, attribution, csv_name in (
                 (study, study_directory, study_attribution, "study.csv"),
+                (manufacturing, manufacturing_directory, manufacturing_attribution, "data.csv"),
                 (climate, climate_directory, climate_attribution, "data.csv"),
             ):
                 downloads = bundle["downloads"]
@@ -234,6 +263,7 @@ def build_site(output, *, root=ROOT):
             shutil.rmtree(staging, ignore_errors=True)
             raise
     return {"output": str(output), "tool_version": __version__, "country_rows": len(study["rows"]),
+            "manufacturing_rows": len(manufacturing["rows"]),
             "climate_rows": len(climate["rows"]), "change_reports": len(changes["reports"]),
             "network_requests": 0, "bytes": total_bytes}
 

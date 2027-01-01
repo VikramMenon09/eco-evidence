@@ -42,7 +42,7 @@ class SiteBuildTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.temporary = Path(temporary.name)
         self.root = self.temporary / "checkout"
-        for name in ("output-energy-study", "noaa-global-co2"):
+        for name in ("output-energy-study", "noaa-global-co2", "manufacturing-share"):
             shutil.copytree(ROOT / "examples" / name, self.root / "examples" / name)
         (self.root / "web").mkdir()
         for name in builder.REQUIRED_ASSETS:
@@ -109,7 +109,8 @@ class SiteBuildTests(unittest.TestCase):
     def test_every_relative_download_exists_and_complete_zips_replay_offline(self):
         output, _, data = self.build()
         unpacked = self.temporary / "unpacked"
-        for key, directory in (("study", "country-study"), ("climate", "global-co2")):
+        for key, directory in (("study", "country-study"), ("climate", "global-co2"),
+                               ("manufacturing", "manufacturing-share")):
             for relative in data[key]["downloads"].values():
                 self.assertTrue(relative.startswith("downloads/"))
                 self.assertNotIn("..", Path(relative).parts)
@@ -128,11 +129,13 @@ class SiteBuildTests(unittest.TestCase):
 
     def test_preexisting_derived_csvs_are_not_used_as_evidence(self):
         expected = (self.root / "examples/output-energy-study/study.csv").read_bytes()
+        shares = (self.root / "examples/manufacturing-share/data.csv").read_bytes()
         for path in self.root.glob("examples/**/data.csv"):
             path.write_text("tampered derived file\n", encoding="utf-8")
         (self.root / "examples/output-energy-study/study.csv").write_text("not evidence\n", encoding="utf-8")
         output, _, data = self.build()
         self.assertEqual((output / data["study"]["downloads"]["csv"]).read_bytes(), expected)
+        self.assertEqual((output / data["manufacturing"]["downloads"]["csv"]).read_bytes(), shares)
         self.assertEqual(data["climate"]["rows"][0]["co2_mean"], "412.44")
         self.assertEqual(data["climate"]["differences"]["rows"][0]["mean_difference"]["exact_decimal"], "2.26")
 
@@ -195,28 +198,33 @@ class SiteBuildTests(unittest.TestCase):
     def test_every_endpoint_download_replays_from_the_exact_packaged_inputs(self):
         before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
         output, receipt, data = self.build()
-        self.assertEqual(receipt["change_reports"], 40)
+        self.assertEqual(receipt["change_reports"], 50)
         changes = data["changes"]
         self.assertEqual({key: value for key, value in changes.items() if key != "reports"}, {
             "schema_version": 1, "default_indicator": "renewables",
             "default_from_year": 2019, "default_to_year": 2021,
         })
         self.assertEqual([(item["alias"], item["from_year"], item["to_year"]) for item in changes["reports"]],
-                         [(alias, start, end) for alias in ("gdp", "population", "renewables", "gdp_per_person")
+                         [(alias, start, end) for alias in ("gdp", "population", "renewables", "gdp_per_person",
+                                                          "manufacturing")
                           for start, end in combinations(range(2019, 2024), 2)])
         unpacked = self.temporary / "change-inputs"
-        with ZipFile(output / data["study"]["downloads"]["bundle"]) as archive:
-            archive.extractall(unpacked)
+        for section in ("study", "manufacturing"):
+            with ZipFile(output / data[section]["downloads"]["bundle"]) as archive:
+                archive.extractall(unpacked)
+        inputs = {alias: unpacked / "country-study/inputs" / alias for alias in builder.ALIASES}
+        inputs["manufacturing"] = unpacked / "manufacturing-share"
+        sources = {item["alias"]: item for item in data["study"]["sources"]}
+        sources["manufacturing"] = data["manufacturing"]["source"]
         for item in changes["reports"]:
             with self.subTest(alias=item["alias"], start=item["from_year"], end=item["to_year"]):
-                inputs = unpacked / "country-study/inputs"
                 years = item["from_year"], item["to_year"]
                 if item["alias"] == "gdp_per_person":
-                    expected = person_change(inputs / "gdp", inputs / "population", *years)
+                    expected = person_change(inputs["gdp"], inputs["population"], *years)
                     self.assertEqual(set(expected["inputs"]), {"gdp", "population"})
                     overviews = expected["inputs"]
                 else:
-                    expected = endpoint_change(inputs / item["alias"], *years)
+                    expected = endpoint_change(inputs[item["alias"]], *years)
                     overviews = {item["alias"]: expected["input"]}
                 self.assertEqual(item["report"], expected)
                 expected_path = f"downloads/changes/{item['alias']}-{item['from_year']}-{item['to_year']}.json"
@@ -224,9 +232,9 @@ class SiteBuildTests(unittest.TestCase):
                 self.assertEqual((output / expected_path).read_bytes(),
                                  (json.dumps(expected, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8"))
                 for alias, overview in overviews.items():
-                    manifest = (inputs / alias / "provenance.json").read_bytes()
+                    manifest = (inputs[alias] / "provenance.json").read_bytes()
                     self.assertEqual(overview["original_manifest_sha256"], hashlib.sha256(manifest).hexdigest())
-                    source = next(source for source in data["study"]["sources"] if source["alias"] == alias)
+                    source = sources[alias]
                     for field in ("indicator", "source", "raw_sources", "licensing"):
                         self.assertEqual(overview[field], source[field])
         self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()})
@@ -285,6 +293,7 @@ class SiteBuildTests(unittest.TestCase):
     def test_single_indicator_matrix_retains_every_source_cell_and_exact_arithmetic(self):
         _, _, data = self.build()
         source_rows = {(row["country_code"], row["year"]): row for row in data["study"]["rows"]}
+        manufacturing = {(row["country_code"], row["year"]): row for row in data["manufacturing"]["rows"]}
         calculated = unavailable = 0
         for item in data["changes"]["reports"]:
             alias, report = item["alias"], item["report"]
@@ -294,6 +303,9 @@ class SiteBuildTests(unittest.TestCase):
             self.assertEqual(report["summary"]["country_count"], 6)
             for row in report["rows"]:
                 for endpoint, year in (("from", item["from_year"]), ("to", item["to_year"])):
+                    if alias == "manufacturing":
+                        self.assertEqual(row[endpoint], manufacturing[row["country_code"], year])
+                        continue
                     source = source_rows[(row["country_code"], year)]
                     self.assertEqual(row[endpoint]["year"], year)
                     self.assertEqual(row[endpoint]["country_code"], row["country_code"])
@@ -301,7 +313,8 @@ class SiteBuildTests(unittest.TestCase):
                     for field in ("value", "status", "unit", "country_name", "source_obs_status"):
                         self.assertEqual(row[endpoint][field], source[f"{alias}_{field}"])
                 absolute, relative = row["absolute_change"], row["relative_change_percent"]
-                self.assertEqual(absolute["unit"], "percentage points" if alias == "renewables" else row["from"]["unit"])
+                unit = "percentage points" if alias in ("renewables", "manufacturing") else row["from"]["unit"]
+                self.assertEqual(absolute["unit"], unit)
                 self.assertEqual(relative["unit"], "%")
                 if row["from"]["status"] == row["to"]["status"] == "available":
                     first, last = (Fraction(Decimal(row[key]["value"])) for key in ("from", "to"))
@@ -323,7 +336,56 @@ class SiteBuildTests(unittest.TestCase):
                 self.assertEqual(report["summary"]["both_endpoints_available_count"], 0)
                 self.assertTrue(all(row["to"]["status"] == "missing" and row["to"]["value"] == ""
                                     for row in report["rows"]))
-        self.assertEqual((calculated, unavailable), (138, 42))
+        self.assertEqual((calculated, unavailable), (138 + 56, 42 + 4))
+
+    def test_manufacturing_downloads_preserve_the_separate_archive_and_null(self):
+        original = self.root / "examples/manufacturing-share"
+        (original / "unrelated.txt").write_text("private notes", encoding="ascii")
+        output, receipt, data = self.build()
+        series = data["manufacturing"]
+        source, downloads = series["source"], series["downloads"]
+        self.assertEqual(receipt["manufacturing_rows"], 30)
+        self.assertEqual(source["query"]["indicator"], "NV.IND.MANF.ZS")
+        self.assertEqual(source["counts"], {"available": 29, "missing": 1, "not_returned": 0})
+        self.assertEqual(source["source"]["last_updated"], "2026-12-16")
+        self.assertEqual(source["data_origin"], "worldbank_api")
+        self.assertEqual(source["indicator"]["unit"], "% of GDP")
+        self.assertEqual(len(series["rows"]), 30)
+        self.assertEqual([(r["country_code"], r["year"], r["value"], r["status"]) for r in series["rows"]
+                          if r["status"] != "available"], [("CAN", 2023, "", "missing")])
+        metadata = read_json(original / "provenance.json")
+        self.assertEqual({r["url"]: (r["retrieved_at"], r["sha256"]) for r in source["raw_sources"]},
+                         {r["url"]: (r["retrieved_at"], r["sha256"]) for r in metadata["raw_sources"]})
+        with ZipFile(output / downloads["bundle"]) as archive:
+            self.assertEqual(set(archive.namelist()), {
+                "manufacturing-share/" + name for name in
+                ["data.csv", "provenance.json", "ATTRIBUTION.md", "raw/001.json", "raw/002.json", "raw/003.json"]
+            })
+            for filename, key in (("data.csv", "csv"), ("provenance.json", "provenance"),
+                                  ("ATTRIBUTION.md", "attribution")):
+                content = archive.read("manufacturing-share/" + filename)
+                self.assertEqual(content, (output / downloads[key]).read_bytes())
+                if key != "provenance":
+                    self.assertEqual(content, (original / filename).read_bytes())
+            for record in metadata["raw_sources"]:
+                self.assertEqual(archive.read("manufacturing-share/" + record["file"]),
+                                 (original / record["file"]).read_bytes())
+        self.assertEqual([item["alias"] for item in data["study"]["sources"]], list(builder.ALIASES))
+
+    def test_public_manufacturing_source_must_be_a_real_matching_wdi_archive(self):
+        source = self.root / "examples/manufacturing-share"
+        manifest = source / "provenance.json"
+        original = read_json(manifest)
+        output = self.temporary / "bad-source/site"
+        manifest.write_text(json.dumps({**original, "data_origin": "synthetic_fixture"}), encoding="utf-8")
+        with self.assertRaisesRegex(EvidenceError, "public manufacturing archive"):
+            builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
+        shutil.rmtree(source)
+        shutil.copytree(self.root / "examples/output-energy-study/inputs/gdp", source)
+        with self.assertRaisesRegex(EvidenceError, "public manufacturing archive"):
+            builder.build_site(output, root=self.root)
+        self.assertFalse(output.parent.exists())
 
     def test_endpoint_failure_or_payload_limit_leaves_inputs_and_output_untouched(self):
         before = {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()}
@@ -343,7 +405,8 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.glob("examples/**/*") if path.is_file()})
 
     def test_changed_raw_input_fails_without_publication_or_input_writes(self):
-        for relative in ("output-energy-study/inputs/gdp/raw/003.json", "noaa-global-co2/raw/co2_annmean_gl.txt"):
+        for relative in ("output-energy-study/inputs/gdp/raw/003.json", "noaa-global-co2/raw/co2_annmean_gl.txt",
+                         "manufacturing-share/raw/003.json"):
             with self.subTest(archive=relative):
                 path = self.root / "examples" / relative
                 original = path.read_bytes()
@@ -371,6 +434,10 @@ class SiteBuildTests(unittest.TestCase):
                     hashes[alias] = hashlib.sha256(archive.read(f"country-study/inputs/{alias}/provenance.json")).hexdigest()
             with ZipFile(output / data["climate"]["downloads"]["bundle"]) as archive:
                 hashes["climate"] = hashlib.sha256(archive.read("global-co2/provenance.json")).hexdigest()
+            with ZipFile(output / data["manufacturing"]["downloads"]["bundle"]) as archive:
+                hashes["manufacturing"] = hashlib.sha256(archive.read("manufacturing-share/provenance.json")).hexdigest()
+            self.assertEqual(data["manufacturing"]["source"].pop("original_manifest_sha256"),
+                             hashes["manufacturing"])
             manifest_hashes.append(hashes)
             for source in data["study"]["sources"]:
                 self.assertEqual(source.pop("original_manifest_sha256"), hashes[source["alias"]])
@@ -387,7 +454,7 @@ class SiteBuildTests(unittest.TestCase):
             payloads.append(json.dumps(data, sort_keys=True).encode("utf-8"))
             provenance_dates.append(read_json(output / data["study"]["downloads"]["provenance"])["created_at"])
         self.assertEqual(payloads[0], payloads[1])
-        for alias in (*builder.ALIASES, "climate"):
+        for alias in (*builder.ALIASES, "climate", "manufacturing"):
             self.assertNotEqual(manifest_hashes[0][alias], manifest_hashes[1][alias])
         self.assertNotEqual(provenance_dates[0], provenance_dates[1])
 

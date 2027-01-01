@@ -20,7 +20,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__
-from .registry import API_BASE, CATALOG_URL, CHECKED_ON, TERMS_URL, get_indicator
+from .registry import API_BASE, CATALOG_URL, TERMS_URL, get_indicator
 
 MAX_BYTES = 5_000_000
 MAX_MANIFEST_BYTES = 1_000_000
@@ -433,7 +433,7 @@ def collect(query, reader):
                   "created_at": utc_now(), "query": query.as_dict(), "data_origin": origin,
                   "indicator": {"code": indicator.code, "name": indicator.name, "unit": indicator.unit,
                                 "unit_basis": "curated from official indicator name/definition; API unit field verified blank",
-                                "registry_checked_on": CHECKED_ON, "source_note": source_note,
+                                "registry_checked_on": indicator.checked_on, "source_note": source_note,
                                 "source_organization": source_organization},
                   "source": {"name": "World Development Indicators", "id": "2",
                              "last_updated": last_updated, "catalog_url": CATALOG_URL,

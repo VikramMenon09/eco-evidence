@@ -8,7 +8,7 @@ The [public interface](https://vikrammenon09.github.io/eco-evidence/) gives a br
 
 **Global CO₂** displays the [NOAA global marine-surface archive](CLIMATE.md) for 2020–2026. Means and reported uncertainties retain their original decimal strings and ppm units. The absent 2026 record remains `not_returned`; it is not zero or an estimate. These values are atmospheric concentrations, not national emissions or company footprints. Reported uncertainty does not by itself establish a confidence interval or uncertainty for a difference.
 
-**Year changes** compares total GDP, GDP per person, population or renewable share between two selected years in 2019–2023. The [GDP per person comparison](PERSON_CHANGE.md) shows the two source records behind each ratio. It keeps every country and unavailable endpoint, distinguishes percentage points from relative percent, and offers the full six-country report as JSON. Main changes are rounded for reading; exact fractions and the full 28-significant-digit displays are available in a disclosure. See [browser comparisons](BROWSER_CHANGES.md).
+**Year changes** compares total GDP, GDP per person, population, renewable energy share or [manufacturing share of GDP](MANUFACTURING.md) between two selected years in 2019–2023. The [GDP per person comparison](PERSON_CHANGE.md) shows the two source records behind each ratio. It keeps every country and unavailable endpoint, distinguishes percentage points from relative percent, and offers the full six-country report as JSON. Main changes are rounded for reading; exact fractions and the full 28-significant-digit displays are available in a disclosure. See [browser comparisons](BROWSER_CHANGES.md).
 
 All views are archived examples. Their original UTC retrieval timestamps are distinct from a build/export timestamp or source revision label. Rebuilding the website does not collect a new source vintage. Full downloads include every requested row, regardless of the active browser filter. Unavailable values are never replaced or interpolated. Display rounding of derived GDP per person does not change its exact stored 28-significant-digit calculation or imply measurement accuracy.
 
@@ -45,17 +45,33 @@ Browser markup, scripts and styles live in `web/`. The builder copies only appro
 
 ## Browser data and downloads
 
-`data.json` is schema version 1. It records the tool version and three sections:
+`data.json` is schema version 1. It records the tool version and four sections.
 
 - `study` contains the complete reconstructed study rows, coverage summary, country/year choices, default year, calculation, source overviews and original retrieval timestamps.
-- `changes` contains all 40 build-time endpoint reports, their relative JSON downloads and default selection. Reports are reconstructed from the same embedded inputs as the source ZIP; the browser does not calculate differences.
+- `manufacturing` contains the separate manufacturing source overview, all 30 country-year records and download paths. Its `source.original_manifest_sha256` identifies the manifest in `manufacturing-share.zip`.
+- `changes` contains all 50 build-time endpoint reports, their relative JSON downloads and default selection. Reports are reconstructed from the same embedded inputs as the source ZIP; the browser does not calculate differences.
 - `climate` contains the complete requested-year rows, source overview, reported availability counts, original raw-source identity and retrieval timestamp. Its `differences` field holds the full CLI report from the packaged input, also published at `downloads/global-co2-differences.json`. The browser checks the year pairs, source tokens, availability, counts and exact arithmetic identities against the annual ledger before rendering. Bar positions use floating point only for display.
 
 Years are integers. Source and derived numeric values remain decimal strings. Source overviews retain identifiers, definitions, units, providers, source URLs and hashes. Only the downloadable provenance files include the new export timestamps. When only those timestamps change, the observations and calculations stay the same. The hashes in `study.sources[*].original_manifest_sha256` and the corresponding report fields, such as `inputs.gdp.original_manifest_sha256`, change to identify the new manifests in the ZIP. These hashes check file consistency and cannot authenticate the source.
 
-Country and climate views provide full CSV, provenance, attribution and ZIP bundles under relative `downloads/` URLs. Year changes provides a JSON report for the selected measure and year pair, plus the same country source ZIP. The country filter does not narrow a download. Country ZIPs contain `country-study/` with the complete study and self-contained input bundles. Climate ZIPs contain `global-co2/` with the reconstructed NOAA archive. Attribution accompanies each; the code license does not replace data licenses. Original and newly embedded manifest lineage must be interpreted as described in the underlying study and climate guides.
+Country and climate views provide full CSV, provenance, attribution and ZIP bundles under relative `downloads/` URLs. Year changes provides a JSON report for the selected measure and year pair, plus the corresponding source ZIP. Manufacturing offers a separate `manufacturing-share/` archive, CSV and source credits. The other four measures use the country study archive. The country filter does not narrow a download. Country ZIPs contain `country-study/` with the complete study and self-contained input bundles. Climate ZIPs contain `global-co2/` with the reconstructed NOAA archive. Attribution accompanies each; the code license does not replace data licenses. Original and newly embedded manifest lineage must be interpreted as described in the underlying study and climate guides.
 
-After extracting the ZIPs, reproduce them from the repository checkout using new output directories:
+The browser validates all four sections together before displaying any
+view. The manufacturing archive must cover the same six countries and
+five years as the country study. A row with a missing observation is
+valid. A missing `manufacturing` section in `data.json`, or a mismatch
+in country or year coverage, stops the views from loading and offers a retry.
+
+To [reproduce a manufacturing comparison](BROWSER_CHANGES.md#download-and-reproduce),
+extract `manufacturing-share.zip` from the same build as the JSON report.
+Use the same EcoEvidence version as the report and run
+
+```sh
+python3 -m eco_evidence change --bundle manufacturing-share \
+  --from-year 2019 --to-year 2023 --format json
+```
+
+To rebuild the country study and climate archive, extract their ZIPs and use new output directories.
 
 ```sh
 python3 -m eco_evidence study \
@@ -71,6 +87,6 @@ The frontend reads this generated public JSON and changes the view locally. In Y
 
 ## Verification and deployment
 
-Run the Python suite from the README, then the Node UI checks and a complete static build. Meaningful interface verification includes all three routes, all six climate pairs, all 40 country endpoint selections and their JSON downloads, the default and missing-data years, a country selection, exact download bytes, ZIP replay, keyboard access, 320px/375px/desktop layouts and data-load failure/retry. Static and unit checks complement actual browser interaction.
+Run the Python suite from the README, then the Node UI checks and a complete static build. Meaningful interface verification includes all three routes, all six climate pairs, all 50 country endpoint selections and their JSON downloads, the default and missing-data years, a country selection, exact download bytes, ZIP replay, keyboard access, 320px/375px/desktop layouts and data-load failure/retry. Static and unit checks complement actual browser interaction.
 
 GitHub Actions verifies the interface on pull requests alongside the existing Python and installed-package checks. The Pages workflow rebuilds from verified archives and deploys `build/site` from `main`. Relative asset and download URLs support the `/eco-evidence/` project path. Pages configuration uses a custom Actions workflow; see [GitHub's Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).

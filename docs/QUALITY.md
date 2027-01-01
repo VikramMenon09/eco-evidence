@@ -28,8 +28,28 @@ The project applies these screening bounds to available values using exact decim
 | GDP, constant 2015 US$ | 0 | No upper screening bound |
 | Total population, people | 0 | No upper screening bound |
 | Renewable share of total final energy consumption, percent | 0 | 100 |
+| Manufacturing value added as a percent of GDP | 0 | 100 |
 
-These are **project review rules**, inferred from the quantities' definitions, not World Bank validation guarantees. A negative value receives `value_below_minimum`; a renewable share above 100 receives `value_above_maximum`. Values on the boundaries pass the range screen. Numeric zero, including a signed decimal zero, remains available and contributes to `zero_value_count`. A very small negative value is flagged without rounding it to zero. Passing a range screen does not establish scientific validity, historical comparability or suitability for a business decision.
+These **project review rules** flag values for inspection. A negative
+value receives `value_below_minimum`. Either share above 100 receives
+`value_above_maximum`. Values on the boundaries pass. Numeric zero,
+including a signed decimal zero, remains available and contributes to
+`zero_value_count`. A very small negative value is flagged without
+rounding it to zero.
+
+EcoEvidence sets these thresholds. The World Bank does not guarantee
+the accuracy of values within them. Passing a screen cannot establish
+scientific validity, historical comparability or suitability for a
+business decision.
+
+A flag alone cannot establish an error. The
+[manufacturing indicator](https://databank.worldbank.org/metadataglossary/world-development-indicators/series/NV.IND.MANF.ZS)
+uses value added, which can be negative. In a hypothetical example,
+output of 90 minus intermediate consumption of 100 gives value added
+of −10 in the same currency. Check the inputs and definition before
+discarding a negative observation. The
+[worked comparison](MANUFACTURING.md) explains the denominator and
+the 1 January 2027 source review.
 
 Any nonempty source observation-flag string, including whitespace, adds `source_observation_flag`. The original string is preserved and its meaning is not decoded. A source flag is not automatically an error. Range and source flags can occur together: `flagged_row_count` counts that row once, while `range_flag_count` and `source_flag_count` describe separate checks. Missingness is summarized independently and is not itself a row review flag.
 

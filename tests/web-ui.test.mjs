@@ -270,7 +270,8 @@ test('disclosures have unique stable keys for state retention across filters and
 test('no-JavaScript fallback offers the same complete archive files directly', () => {
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
   const noscript = html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1];
-  for (const path of ['study.csv', 'country-study.zip', 'global-co2.csv', 'global-co2.zip']) {
+  for (const path of ['study.csv', 'country-study.zip', 'manufacturing-share.csv',
+    'manufacturing-share.zip', 'global-co2.csv', 'global-co2.zip']) {
     assert.ok(noscript.includes(`href="./downloads/${path}" download`));
   }
   assert.match(noscript, /JavaScript is needed/);

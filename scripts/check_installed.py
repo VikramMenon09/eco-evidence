@@ -31,9 +31,11 @@ def main():
     environment.pop("PYTHONHOME", None)
     environment["PYTHONNOUSERSITE"] = "1"
     fixture = checkout / "examples" / "synthetic-population"
+    manufacturing = checkout / "examples/manufacturing-share"
     input_directories = (fixture, checkout / "examples/synthetic-gdp",
                          checkout / "examples/synthetic-population-revised",
-                         checkout / "examples/output-energy-study", checkout / "examples/noaa-global-co2")
+                         checkout / "examples/output-energy-study", checkout / "examples/noaa-global-co2",
+                         manufacturing)
 
     def fixture_snapshot():
         return {path.relative_to(checkout): path.read_bytes() if path.is_file() else None
@@ -78,6 +80,26 @@ def main():
             raise RuntimeError("Zero, missing, omitted or synthetic-origin semantics changed.")
         if result["rows"] != 3 or result["data_origin"] != "synthetic_fixture":
             raise RuntimeError("Installed CLI summary is inconsistent with its output.")
+
+        run(["fetch", "--indicator", "manufacturing", "--countries", "BRA,CAN,DEU,IND,USA,ZAF",
+             "--start-year", "2019", "--end-year", "2023", "--offline", str(manufacturing),
+             "--output", "manufacturing"])
+        if (Path(directory) / "manufacturing/data.csv").read_bytes() != (manufacturing / "data.csv").read_bytes():
+            raise RuntimeError("Installed manufacturing replay changed the archived CSV.")
+        shares = json.loads(run([
+            "change", "--bundle", "manufacturing", "--from-year", "2019", "--to-year", "2023",
+            "--format", "json",
+        ]).stdout)
+        by_country = {row["country_code"]: row for row in shares["rows"]}
+        if (shares["data_origin"] != "worldbank_api"
+                or shares["input"]["indicator"]["unit"] != "% of GDP"
+                or shares["summary"]["absolute_calculated_count"] != 5
+                or by_country["BRA"]["absolute_change"]["unit"] != "percentage points"
+                or by_country["BRA"]["absolute_change"]["decimal_display"] != "2.9206630895004"
+                or by_country["CAN"]["to"]["status"] != "missing"
+                or by_country["CAN"]["absolute_change"]["reason"] != "endpoint_unavailable"):
+            raise RuntimeError("Installed manufacturing comparison changed units, values or missingness.")
+
         def snapshot():
             return {path.relative_to(directory): path.read_bytes() if path.is_file() else None
                     for path in Path(directory).rglob("*")}

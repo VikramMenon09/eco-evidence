@@ -124,7 +124,7 @@ class QualityAcceptanceTests(unittest.TestCase):
             self.assertEqual(quality_bundle(self.bundle), report)
         self.assertEqual(float(JUST_ABOVE_100), 100.0, "Test must detect a float-based comparison")
 
-    def test_rule_endpoints_are_inclusive_and_only_renewables_has_upper_bound(self):
+    def test_rule_endpoints_are_inclusive_and_gdp_population_have_no_upper_bound(self):
         for alias in ("gdp", "population"):
             with self.subTest(indicator=alias):
                 bundle = synthetic_bundle(

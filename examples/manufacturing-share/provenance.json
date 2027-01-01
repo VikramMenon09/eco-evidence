@@ -1,0 +1,64 @@
+{
+  "counts": {
+    "available": 29,
+    "missing": 1,
+    "not_returned": 0
+  },
+  "created_at": "2027-01-01T19:58:38Z",
+  "csv_sha256": "d4a4a6221c50189930942772ea5e501cf77474eaa1083587f7e5fc7486ae5bab",
+  "data_origin": "worldbank_api",
+  "indicator": {
+    "code": "NV.IND.MANF.ZS",
+    "name": "Manufacturing, value added (% of GDP)",
+    "registry_checked_on": "2027-01-01",
+    "source_note": "Manufacturing includes industries classified in ISIC (Rev. 3) major division C and is defined as the physical or chemical transformation of materials or components into new products. Value added is the contribution to the economy by a producer or an industry or an institutional sector, which is estimated by the total value of output produced and deducting the total value of intermediate consumption of goods and services used to produce that output. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+    "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)",
+    "unit": "% of GDP",
+    "unit_basis": "curated from official indicator name/definition; API unit field verified blank"
+  },
+  "query": {
+    "countries": [
+      "BRA",
+      "CAN",
+      "DEU",
+      "IND",
+      "USA",
+      "ZAF"
+    ],
+    "end_year": 2023,
+    "indicator": "NV.IND.MANF.ZS",
+    "start_year": 2019
+  },
+  "raw_sources": [
+    {
+      "file": "raw/001.json",
+      "retrieved_at": "2027-01-01T19:58:35Z",
+      "sha256": "737199f5a06ccd8dad46c7b9a0f5f26f729f341c5f112676fbfc5b53985db313",
+      "url": "https://api.worldbank.org/v2/country/BRA;CAN;DEU;IND;USA;ZAF?format=json&per_page=1000&page=1"
+    },
+    {
+      "file": "raw/002.json",
+      "retrieved_at": "2027-01-01T19:58:35Z",
+      "sha256": "1872620f3fe484b195c45d6b87af8bbd205179c77a0371b8d2205dc30d714c63",
+      "url": "https://api.worldbank.org/v2/indicator/NV.IND.MANF.ZS?source=2&format=json&per_page=1000&page=1"
+    },
+    {
+      "file": "raw/003.json",
+      "retrieved_at": "2027-01-01T19:58:38Z",
+      "sha256": "83d2811002e34ab41c0c5de38e5743b7494006697cd54ed9a49c9d19a981e9dd",
+      "url": "https://api.worldbank.org/v2/country/BRA;CAN;DEU;IND;USA;ZAF/indicator/NV.IND.MANF.ZS?source=2&date=2019%3A2023&format=json&per_page=1000&page=1"
+    }
+  ],
+  "row_count": 30,
+  "schema_version": 1,
+  "source": {
+    "catalog_url": "https://datacatalog.worldbank.org/search/dataset/0037712/world-development-indicators",
+    "id": "2",
+    "last_updated": "2026-12-16",
+    "license": "CC BY 4.0 as listed in WDI catalog; check indicator-specific terms",
+    "name": "World Development Indicators",
+    "terms_url": "https://www.worldbank.org/ext/en/legal/terms-conditions/datasets"
+  },
+  "tool": "eco-evidence",
+  "tool_version": "0.16.0"
+}

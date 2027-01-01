@@ -1,5 +1,12 @@
 # Example evidence bundles
 
+`manufacturing-share/` is a **real World Bank archive** of manufacturing
+value added as a share of GDP for six economies, 2019–2023. It includes
+29 reported values and an explicit null for Canada in 2023. The
+[worked comparison](../docs/MANUFACTURING.md) shows how to check which
+years also have renewable energy data. Keep the separate [attribution
+and reuse notes](manufacturing-share/ATTRIBUTION.md) with these files.
+
 `noaa-global-co2/` is an attributed **real NOAA GML archive** for 2020–2026. It retains six annual global marine-surface CO₂ means and reported uncertainties, plus an explicit `not_returned` row for 2026. Its full raw file includes 1979–2025. See [NOAA attribution](noaa-global-co2/ATTRIBUTION.md) and the [offline reproduction guide](../docs/CLIMATE.md). It has a distinct global climate schema and cannot be passed into the World Bank country-indicator commands.
 
 `output-energy-study/` is a complete **real-data worked study**, including three source bundles for BRA, CAN, DEU, IND, USA and ZAF, 2019–2023. It retains 30 country-years, derives 30 GDP-per-person values, and identifies 18 complete pairs with renewable-energy shares. The 12 renewable observations for 2022–2023 are explicitly missing in this retrieval. See its [attribution and licenses](output-energy-study/ATTRIBUTION.md) and the [reproduction guide](../docs/OUTPUT_ENERGY_STUDY.md). Its `inputs/` directories are ordinary evidence bundles; the top-level directory is a study output.

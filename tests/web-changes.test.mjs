@@ -16,10 +16,10 @@ const archive = JSON.parse(readFileSync(join(temporary, 'site/data.json'), 'utf8
 const fixture = () => structuredClone(archive);
 const rowMarkup = (markup) => [...markup.matchAll(/<tr data-change-country="[^>]+>[\s\S]*?<\/tr>/g)].map(([row]) => row);
 
-test('all 40 Python-built choices validate and link to their exact full report', () => {
+test('all 50 Python-built choices validate and link to their exact full report', () => {
   const data = validateChanges(validateEvidence(fixture()));
   const before = structuredClone(data);
-  assert.equal(data.changes.reports.length, 40);
+  assert.equal(data.changes.reports.length, 50);
   for (const entry of data.changes.reports) {
     const { rows } = selectChange(data, entry.alias, entry.from_year, entry.to_year);
     assert.equal(rows.length, 6);
@@ -33,12 +33,98 @@ test('all 40 Python-built choices validate and link to their exact full report',
       assert.match(markup, /--gdp-bundle country-study\/inputs\/gdp/);
       assert.match(markup, /--population-bundle country-study\/inputs\/population/);
       assert.doesNotMatch(markup, /--bundle country-study\/inputs\/gdp_per_person/);
+    } else if (entry.alias === 'manufacturing') {
+      assert.match(markup, /python3 -m eco_evidence change/);
+      assert.match(markup, /--bundle manufacturing-share\b/);
+      assert.doesNotMatch(markup, /country-study|study\.csv|IEA/);
+      for (const path of Object.values(data.manufacturing.downloads)) {
+        assert.ok(markup.includes(`href="./${path}" download`), path);
+        assert.ok(readFileSync(join(temporary, 'site', path)).length > 0);
+      }
     } else {
       assert.ok(markup.includes(`--bundle country-study/inputs/${entry.alias}`));
     }
     assert.doesNotMatch(markup, /\n\+  --/);
   }
   assert.deepEqual(data, before);
+});
+
+test('manufacturing uses its own WDI archive, rounds only for display and retains exact source decimals', () => {
+  const data = fixture();
+  const markup = changeMarkup(data, 'manufacturing', 2019, 2023, 'IND');
+  const rows = rowMarkup(markup);
+  assert.equal(rows.length, 1);
+  // The displayed endpoints differ by 0.19, but the unrounded change rounds to -0.18.
+  assert.match(rows[0], />13\.46<.*>13\.27<.*>-0\.18<.*>-1\.35</);
+  assert.match(markup, /13\.4558075633394/);
+  assert.match(markup, /13\.2738094535561/);
+  assert.match(markup, /Exact: -1819981097833 \/ 10000000000000/);
+  assert.match(markup, /Manufacturing share of GDP/);
+  assert.match(markup, /% of GDP/);
+  assert.match(markup, /percentage points/);
+  assert.match(markup, /% of the earlier value/);
+  assert.match(markup, /NV\.IND\.MANF\.ZS/);
+  assert.match(markup, /1 January 2027 UTC/);
+  assert.match(markup, /2026-12-16/);
+  for (const raw of data.manufacturing.source.raw_sources) {
+    assert.ok(markup.includes(raw.sha256));
+    assert.ok(markup.includes(raw.retrieved_at));
+    assert.ok(markup.includes(raw.url.replaceAll('&', '&amp;')));
+  }
+  assert.doesNotMatch(markup, /undefined|2026-11-26/);
+  assert.doesNotMatch(changeMarkup(data, 'gdp', 2019, 2023), /downloads\/manufacturing|NV\.IND\.MANF\.ZS/);
+});
+
+test('Canada’s missing manufacturing share in 2023 affects exactly four year pairs', () => {
+  const data = fixture();
+  const reports = data.changes.reports.filter((entry) => entry.alias === 'manufacturing');
+  assert.equal(reports.length, 10);
+  for (const { report, from_year, to_year } of reports) {
+    const expected = to_year === 2023 ? 5 : 6;
+    assert.equal(report.summary.absolute_calculated_count, expected);
+    const markup = changeMarkup(data, 'manufacturing', from_year, to_year);
+    assert.ok(markup.includes(`${expected} of 6 with both endpoints available`));
+    const [row] = rowMarkup(changeMarkup(data, 'manufacturing', from_year, to_year, 'CAN'));
+    if (to_year === 2023) {
+      assert.match(row, /Source reports missing/);
+      assert.equal([...row.matchAll(/Endpoint unavailable/g)].length, 2);
+      assert.doesNotMatch(row, />0<\/td>/);
+    } else {
+      assert.doesNotMatch(row, /Endpoint unavailable/);
+    }
+  }
+});
+
+test('manufacturing rejects an inconsistent ledger, substituted archive or unsafe download', () => {
+  const mutations = [
+    (m) => { m.downloads.csv = 'downloads/study.csv'; },
+    (m) => { m.downloads.bundle = 'https://example.org/manufacturing-share.zip'; },
+    (m) => { delete m.downloads.attribution; },
+    (m) => { m.downloads.provenance = '../provenance.json'; },
+    (m) => { m.rows.pop(); },
+    (m) => { m.source.row_count--; },
+    (m) => { m.rows[1] = m.rows[0]; },
+    (m) => { m.rows.find((row) => row.status === 'missing').value = '0'; },
+    (m) => { m.rows[0].value = 'NaN'; },
+    (m) => { m.source.indicator.code = 'EG.FEC.RNEW.ZS'; },
+    (m) => { m.source.data_origin = 'synthetic_fixture'; },
+    (m, r) => { r.rows[0].from.source_obs_status = 'X'; },
+    (m, r) => { r.input.original_manifest_sha256 = 'a'.repeat(64); },
+    (m, r) => { r.rows[0].absolute_change.unit = '%'; },
+  ];
+  for (const mutate of mutations) {
+    const data = fixture();
+    mutate(data.manufacturing, selectChange(data, 'manufacturing', 2019, 2023).entry.report);
+    assert.throws(() => validateChanges(data));
+  }
+  // Matching embedded copies alone cannot establish that the source URL is safe.
+  const data = fixture();
+  const source = data.manufacturing.source;
+  source.raw_sources[0].url = 'https://example.org/v2/redirect';
+  for (const entry of data.changes.reports.filter((item) => item.alias === 'manufacturing')) {
+    entry.report.input = source;
+  }
+  assert.throws(() => validateChanges(data));
 });
 
 test('renewable percentage points and percent remain distinct with exact fractions available', () => {

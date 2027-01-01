@@ -1,11 +1,12 @@
 /** Present Python's archived endpoint reports; never recalculate research results. */
-import { archiveDateLabel, escapeHTML, statusLabel, studySources } from './ui.js';
+import { archiveDateLabel, escapeHTML, manufacturingSources, statusLabel, studySources } from './ui.js';
 
 export const CHANGE_INDICATORS = {
   gdp: { label: 'GDP · total output', unit: 'constant 2015 US$', code: 'NY.GDP.MKTP.KD' },
   gdp_per_person: { label: 'GDP per person', unit: 'constant 2015 US$ per person' },
+  manufacturing: { label: 'Manufacturing share of GDP', unit: '% of GDP', code: 'NV.IND.MANF.ZS', changeUnit: 'percentage points' },
   population: { label: 'Population', unit: 'people', code: 'SP.POP.TOTL' },
-  renewables: { label: 'Renewable energy share', unit: '% of total final energy consumption', code: 'EG.FEC.RNEW.ZS' },
+  renewables: { label: 'Renewable energy share', unit: '% of total final energy consumption', code: 'EG.FEC.RNEW.ZS', changeUnit: 'percentage points' },
 };
 const components = ['gdp', 'population'];
 const statuses = ['available', 'missing', 'not_returned'];
@@ -39,8 +40,10 @@ function validateQuantity(value, unit, reason) {
   }
 }
 
-function validateInput(study, countryCodes, alias, input) {
-  const source = study.sources.find((item) => item.alias === alias);
+function validateInput(study, countryCodes, alias, input, manufacturing) {
+  const source = manufacturing ? manufacturing.source : study.sources.find((item) => item.alias === alias);
+  const rows = manufacturing ? manufacturing.rows : study.rows;
+  const field = manufacturing ? 'status' : `${alias}_status`;
   const indicator = CHANGE_INDICATORS[alias];
   requireValue(object(input) && object(source) && input.data_origin === study.data_origin
     && /^[a-f0-9]{64}$/.test(input.original_manifest_sha256)
@@ -50,13 +53,58 @@ function validateInput(study, countryCodes, alias, input) {
     && input.indicator.code === indicator.code && input.indicator.unit === indicator.unit);
   requireValue(object(input.query) && input.query.indicator === indicator.code
     && same(input.query.countries, countryCodes) && input.query.start_year === study.years[0]
-    && input.query.end_year === study.years.at(-1) && input.row_count === study.rows.length
+    && input.query.end_year === study.years.at(-1) && input.row_count === rows.length
     && object(input.counts) && same(input.counts, source.counts)
     && object(input.licensing) && same(input.licensing, source.licensing)
     && ['status', 'catalog_statement', 'catalog_url', 'terms_url', 'scope'].every((key) => text(input.licensing[key])));
   for (const status of statuses) {
-    requireValue(input.counts[status] === study.rows.filter((row) => row[`${alias}_status`] === status).length);
+    requireValue(input.counts[status] === rows.filter((row) => row[field] === status).length);
   }
+}
+
+// This archive has its own retrieval dates and manifest. Its rows are the
+// standalone WDI CSV cells, independent of the three-input country study.
+function manufacturingLedger(archive, countryCodes, years) {
+  const { code, unit } = CHANGE_INDICATORS.manufacturing;
+  requireValue(object(archive) && object(archive.source) && object(archive.downloads)
+    && archive.downloads.bundle === 'downloads/manufacturing-share.zip'
+    && archive.downloads.csv === 'downloads/manufacturing-share.csv'
+    && archive.downloads.provenance === 'downloads/manufacturing-provenance.json'
+    && archive.downloads.attribution === 'downloads/manufacturing-ATTRIBUTION.md');
+  const { indicator, source, raw_sources: requests, data_origin: origin } = archive.source;
+  requireValue(origin === 'worldbank_api' && indicator?.name === 'Manufacturing, value added (% of GDP)'
+    && indicator.api_unit === '' && indicator.code === code && indicator.unit === unit
+    && text(indicator.source_note) && indicator.source_note.trim()
+    && text(indicator.source_organization) && indicator.source_organization.trim()
+    && source?.id === '2' && source.name === 'World Development Indicators'
+    && (source.last_updated === null || /^\d{4}-\d{2}-\d{2}$/.test(source.last_updated)));
+  const countries = `country/${countryCodes.join(';')}`;
+  const urls = {
+    country_metadata: `${countries}?`,
+    indicator_metadata: `indicator/${code}?source=2&`,
+    observations: `${countries}/indicator/${code}?source=2&date=${years[0]}%3A${years.at(-1)}&`,
+  };
+  requireValue(Array.isArray(requests) && requests.length === 3);
+  for (const [role, path] of Object.entries(urls)) {
+    const request = requests.find((item) => item?.role === role);
+    requireValue(request?.url === `https://api.worldbank.org/v2/${path}format=json&per_page=1000&page=1`
+      && text(request.retrieved_at) && request.retrieved_at.endsWith('Z')
+      && Number.isFinite(Date.parse(request.retrieved_at)) && /^[a-f0-9]{64}$/.test(request.sha256));
+  }
+  requireValue(Array.isArray(archive.rows) && archive.source.row_count === archive.rows.length
+    && archive.rows.length === countryCodes.length * years.length);
+  const ledger = new Map();
+  for (const row of archive.rows) {
+    requireValue(object(row) && countryCodes.includes(row.country_code) && years.includes(row.year)
+      && row.data_origin === origin && row.indicator_code === code && row.indicator_name === indicator.name
+      && text(row.country_name) && row.country_name.trim() && text(row.source_obs_status)
+      && row.unit === unit && statuses.includes(row.status)
+      && (row.status === 'available' ? decimal(row.value) : row.value === ''));
+    const key = `${row.country_code}:${row.year}`;
+    requireValue(!ledger.has(key));
+    ledger.set(key, row);
+  }
+  return ledger;
 }
 
 function validateSource(cell, original, alias, input) {
@@ -109,6 +157,7 @@ export function validateChanges(data) {
   const choices = new Set();
   const countryCodes = study.countries.map((country) => country.code).sort();
   const sourceRows = new Map(study.rows.map((row) => [`${row.country_code}:${row.year}`, row]));
+  const manufacturingRows = manufacturingLedger(data.manufacturing, countryCodes, study.years);
   for (const entry of changes.reports) {
     requireValue(object(entry) && Object.hasOwn(CHANGE_INDICATORS, entry.alias)
       && study.years.includes(entry.from_year) && study.years.includes(entry.to_year) && entry.from_year < entry.to_year);
@@ -118,6 +167,7 @@ export function validateChanges(data) {
     const report = entry.report;
     const indicator = CHANGE_INDICATORS[entry.alias];
     const derived = entry.alias === 'gdp_per_person';
+    const manufacturing = entry.alias === 'manufacturing';
     const type = derived ? 'gdp_per_person_change_report' : 'endpoint_change_report';
     requireValue(object(report) && report.schema_version === 1 && report.artifact_type === type
       && report.tool === 'eco-evidence' && report.tool_version === data.tool_version && report.data_origin === study.data_origin
@@ -127,7 +177,7 @@ export function validateChanges(data) {
         && text(report.methodology?.gdp_per_person));
       for (const alias of components) validateInput(study, countryCodes, alias, report.inputs[alias]);
     } else {
-      validateInput(study, countryCodes, entry.alias, report.input);
+      validateInput(study, countryCodes, entry.alias, report.input, manufacturing ? data.manufacturing : null);
     }
     requireValue(object(report.methodology) && object(report.methodology.numeric_representation)
       && report.methodology.numeric_representation.authoritative === 'exact_numerator / exact_denominator'
@@ -145,8 +195,10 @@ export function validateChanges(data) {
     for (const row of report.rows) {
       for (const [endpoint, year] of [['from', entry.from_year], ['to', entry.to_year]]) {
         const cell = row[endpoint];
-        const original = sourceRows.get(`${row.country_code}:${year}`);
+        const key = `${row.country_code}:${year}`;
+        const original = sourceRows.get(key);
         if (derived) validateRatio(cell, original, report.inputs);
+        else if (manufacturing) requireValue(same(cell, manufacturingRows.get(key)));
         else validateSource(cell, original, entry.alias, report.input);
       }
       const unavailable = [row.from, row.to].some((cell) => derived
@@ -154,7 +206,7 @@ export function validateChanges(data) {
       const baseline = derived ? row.from.gdp_per_person.decimal_display : row.from.value;
       const relativeReason = unavailable ? 'endpoint_unavailable' : zero(baseline) ? 'zero_baseline'
         : baseline.startsWith('-') ? 'negative_baseline' : null;
-      validateQuantity(row.absolute_change, entry.alias === 'renewables' ? 'percentage points' : indicator.unit,
+      validateQuantity(row.absolute_change, indicator.changeUnit ?? indicator.unit,
         unavailable ? 'endpoint_unavailable' : null);
       validateQuantity(row.relative_change_percent, '%', relativeReason);
     }
@@ -195,7 +247,7 @@ export function roundedChange(value) {
   const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(number === 0 ? 0 : value);
   return /^-?0$/.test(formatted) && !zero(value) ? number.toExponential(2) : formatted;
 }
-const sourceCell = (cell) => cell.status === 'available' ? escapeHTML(cell.value)
+const sourceCell = (cell, round = false) => cell.status === 'available' ? escapeHTML(round ? roundedChange(cell.value) : cell.value)
   : `<span class="missing-value">${statusLabel(cell.status)}</span>`;
 const reasonLabel = (reason) => reasons[reason] ?? reason.split(';').map((key) => ratioReasons[key]).join(' · ');
 const quantity = (value, exact = false) => value.status === 'calculated'
@@ -223,8 +275,9 @@ function ratioDetails(rows) {
     </table></div>`;
 }
 
-function exactDetails(rows, unit, derived) {
+function exactDetails(rows, unit, derived, manufacturing) {
   const { from, to } = rows[0];
+  const sourceDetail = (cell) => `${cell.year}: ${manufacturing && cell.status === 'available' ? sourceCell(cell) + ' · ' : ''}${flag(cell)}`;
   return `<details class="detail-panel" data-detail="change-exact">
     <summary>Full precision, exact fractions and source flags</summary><div class="detail-body">
     <p>The main table rounds calculated values to two decimal places, with scientific notation for very small or large values. The displays below use 28 significant digits with half-even rounding. Exact fractions are authoritative. Extra digits do not imply measurement accuracy.</p>
@@ -233,12 +286,12 @@ function exactDetails(rows, unit, derived) {
         <thead><tr><th scope="col">${derived ? 'Country' : 'Country and endpoint labels'}</th>
           <th scope="col">Absolute change<span class="cell-note">${escapeHTML(unit)}</span></th>
           <th scope="col">Relative change<span class="cell-note">%</span></th>
-          ${derived ? '' : '<th scope="col">Source status and flags</th>'}</tr></thead>
+          ${derived ? '' : `<th scope="col">${manufacturing ? 'Source values (% of GDP), status and flags' : 'Source status and flags'}</th>`}</tr></thead>
         <tbody>${rows.map((row) => `<tr><th scope="row">${row.country_code}${derived ? '' :
           `<span class="cell-note">${from.year}: ${escapeHTML(row.from.country_name)}<br>${to.year}: ${escapeHTML(row.to.country_name)}</span>`}</th>
           <td class="numeric">${quantity(row.absolute_change, true)}</td>
           <td class="numeric">${quantity(row.relative_change_percent, true)}</td>
-          ${derived ? '' : `<td>${from.year}: ${flag(row.from)}<br>${to.year}: ${flag(row.to)}</td>`}</tr>`).join('')}</tbody>
+          ${derived ? '' : `<td>${sourceDetail(row.from)}<br>${sourceDetail(row.to)}</td>`}</tr>`).join('')}</tbody>
       </table></div>
     ${derived ? ratioDetails(rows) : ''}
     </div></details>`;
@@ -247,7 +300,7 @@ function exactDetails(rows, unit, derived) {
 function replayCommand(alias, fromYear, toYear) {
   const command = alias === 'gdp_per_person'
     ? ['person-change', '--gdp-bundle country-study/inputs/gdp', '--population-bundle country-study/inputs/population']
-    : ['change', `--bundle country-study/inputs/${alias}`];
+    : ['change', alias === 'manufacturing' ? '--bundle manufacturing-share' : `--bundle country-study/inputs/${alias}`];
   return `python3 -m eco_evidence ${[...command, `--from-year ${fromYear} --to-year ${toYear} --format json`].join(' \\\n  ')}`;
 }
 
@@ -255,6 +308,7 @@ const interpretation = {
   gdp_per_person: 'Each year uses total GDP divided by that year’s population. This measures domestic output per person. It cannot tell us what a household earns or how a company performs.',
   gdp: 'GDP here is total domestic output in constant 2015 US dollars, not GDP per person, household income or company performance.',
   renewables: 'Renewable share covers total final energy consumption. It differs from the share of electricity generation. Absolute change is in percentage points. Relative change is in percent.',
+  manufacturing: 'This share measures manufacturing value added as a percentage of GDP. A change can reflect movements in either manufacturing value added or GDP. It cannot tell us how factory output, emissions or company performance changed.',
   population: 'Population is the source’s total population estimate, not a count of customers or workers.',
 };
 
@@ -264,12 +318,17 @@ export function changeMarkup(data, alias = data.changes.default_indicator,
   const report = entry.report;
   const indicator = CHANGE_INDICATORS[alias];
   const derived = alias === 'gdp_per_person';
+  const manufacturing = alias === 'manufacturing';
+  const downloads = manufacturing ? data.manufacturing.downloads : data.study.downloads;
   const inputs = derived ? Object.values(report.inputs) : [report.input];
   const dates = inputs.flatMap((input) => input.raw_sources.map((source) => source.retrieved_at));
-  const endpoint = (cell) => derived ? quantity(cell.gdp_per_person) : sourceCell(cell);
-  const endpointLabel = derived ? 'Derived value' : 'Source value';
+  const endpoint = (cell) => derived ? quantity(cell.gdp_per_person) : sourceCell(cell, manufacturing);
+  const endpointLabel = derived ? 'Derived value' : manufacturing ? '% of GDP' : 'Source value';
   const name = (code) => data.study.countries.find((item) => item.code === code).name;
-  const unit = alias === 'renewables' ? 'percentage points' : indicator.unit;
+  const unit = indicator.changeUnit ?? indicator.unit;
+  const caption = derived ? 'Values in constant 2015 US$ per person. Changes use both ratios before rounding.'
+    : manufacturing ? 'Shares and changes are rounded for display. The calculations use the full source values.'
+      : `Source values in ${escapeHTML(indicator.unit)}. Changes are rounded for display.`;
   const available = rows.filter((row) => row.absolute_change.status === 'calculated').length;
   return `<section class="dataset-header"><p class="source-label">World Bank · World Development Indicators</p><p class="archive-date">Source archive retrieved ${archiveDateLabel(dates)}</p><p class="scope-note">Compare two selected years in the existing six-country archive. These differences do not show the path between years, annualized growth or a causal effect.</p></section>
     <form id="change-filters" class="filter-bar change-filters" aria-label="Compare two archived years">
@@ -279,12 +338,16 @@ export function changeMarkup(data, alias = data.changes.default_indicator,
       <div class="filter-field"><label for="change-country">Country</label><select id="change-country">${option('all', 'All six countries', country === 'all')}${data.study.countries.map((item) => option(item.code, item.name, item.code === country)).join('')}</select></div>
       <p class="filter-help">Missing values stay visible. The comparison never fills gaps with zero or substitutes nearby years.</p>
     </form>
-    <div class="download-bar"><a class="button button-primary" id="change-download" href="./${entry.download}" download>Download this comparison (JSON)</a><a class="button" href="./${data.study.downloads.bundle}" download>Download full source archive</a></div><p class="download-note">The JSON includes all ${report.rows.length} countries for ${fromYear}–${toYear}, regardless of the country filter.</p>
+    <div class="download-bar">
+      <a class="button button-primary" id="change-download" href="./${entry.download}" download>Download this comparison (JSON)</a>
+      ${manufacturing ? `<a class="button" href="./${downloads.csv}" download>All manufacturing shares (CSV)</a>` : ''}
+      <a class="button" href="./${downloads.bundle}" download>Download full source archive</a>
+    </div><p class="download-note">The JSON includes all ${report.rows.length} countries for ${fromYear}–${toYear}, regardless of the country filter.${manufacturing ? ' The CSV and archive cover all five years.' : ''}</p>
     <section aria-labelledby="results-heading"><div class="section-heading"><h2 id="results-heading" tabindex="-1">${escapeHTML(indicator.label)} · ${fromYear} to ${toYear}</h2><p class="coverage-summary">${available} of ${rows.length} with both endpoints available</p></div>
-      <p class="change-scroll-note" id="change-scroll-help">Scroll sideways to see every value. With the table focused, use the left and right arrow keys.</p><div class="table-scroll" tabindex="0" role="region" aria-label="Endpoint comparison table" aria-describedby="change-scroll-help"><table class="data-table change-table"><caption>${derived ? 'Values in constant 2015 US$ per person. Changes use both ratios before rounding.' : `Source values in ${escapeHTML(indicator.unit)}. Changes are rounded for display.`}</caption><thead><tr><th scope="col">Country</th><th scope="col">${fromYear}<span class="cell-note">${endpointLabel}</span></th><th scope="col">${toYear}<span class="cell-note">${endpointLabel}</span></th><th scope="col">Change<span class="cell-note">${escapeHTML(unit)}</span></th><th scope="col">Relative change<span class="cell-note">% of the earlier value</span></th></tr></thead><tbody>${rows.map((row) => `<tr data-change-country="${row.country_code}"><th scope="row">${escapeHTML(name(row.country_code))}<span class="country-code">${row.country_code}</span></th><td class="numeric">${endpoint(row.from)}</td><td class="numeric">${endpoint(row.to)}</td><td class="numeric">${quantity(row.absolute_change)}</td><td class="numeric">${quantity(row.relative_change_percent)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="change-scroll-note" id="change-scroll-help">Scroll sideways to see every value. With the table focused, use the left and right arrow keys.</p><div class="table-scroll" tabindex="0" role="region" aria-label="Endpoint comparison table" aria-describedby="change-scroll-help"><table class="data-table change-table"><caption>${caption}</caption><thead><tr><th scope="col">Country</th><th scope="col">${fromYear}<span class="cell-note">${endpointLabel}</span></th><th scope="col">${toYear}<span class="cell-note">${endpointLabel}</span></th><th scope="col">Change<span class="cell-note">${escapeHTML(unit)}</span></th><th scope="col">Relative change<span class="cell-note">% of the earlier value</span></th></tr></thead><tbody>${rows.map((row) => `<tr data-change-country="${row.country_code}"><th scope="row">${escapeHTML(name(row.country_code))}<span class="country-code">${row.country_code}</span></th><td class="numeric">${endpoint(row.from)}</td><td class="numeric">${endpoint(row.to)}</td><td class="numeric">${quantity(row.absolute_change)}</td><td class="numeric">${quantity(row.relative_change_percent)}</td></tr>`).join('')}</tbody></table></div>
       <p class="legend-note">${interpretation[alias]} Relative change requires a positive earlier value.</p>
     </section>
-    ${exactDetails(rows, unit, derived)}
+    ${exactDetails(rows, unit, derived, manufacturing)}
     <details class="detail-panel" data-detail="change-method"><summary>How to interpret and reproduce this comparison</summary><div class="detail-body">
       ${derived ? '<p>EcoEvidence derives both values from the GDP and population archives. Either missing input or a population of zero leaves that year unavailable. Renewable energy data is independent of this calculation.</p>' : ''}
       <p>Absolute change is later minus earlier. Relative change is that difference divided by the positive earlier value, times 100. Check source definitions and boundaries before comparing countries or years.</p>
@@ -292,5 +355,5 @@ export function changeMarkup(data, alias = data.changes.default_indicator,
       <pre class="code-block"><code>${escapeHTML(replayCommand(alias, fromYear, toYear))}</code></pre>
       <p>This uses the same offline calculation as the downloaded comparison. Rebuilding the archive creates new manifest hashes while retaining original response bytes and retrieval dates. Hashes check file consistency. They cannot authenticate the source. Built with EcoEvidence ${escapeHTML(data.tool_version)}.</p>
     </div></details>
-    ${studySources(data.study)}`;
+    ${manufacturing ? manufacturingSources(data.manufacturing) : studySources(data.study)}`;
 }

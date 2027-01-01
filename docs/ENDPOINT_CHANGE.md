@@ -20,7 +20,7 @@ These commands reuse the attributed historical archives in the [worked study](OU
 
 | Quantity | Rule | Unit |
 | --- | --- | --- |
-| Absolute change | Later value minus earlier value, when both endpoints are available | Original source unit for GDP and population; percentage points for renewable share |
+| Absolute change | Later value minus earlier value, when both endpoints are available | Original unit for GDP and population, percentage points for renewable energy and [manufacturing shares](MANUFACTURING.md) |
 | Relative change | `(later - earlier) / earlier * 100`, only with both endpoints available and a positive earlier value | Percent (`%`) |
 
 An **invented illustration**: a renewable share moving from 20% to 25% changes by 5 percentage points and by 25% relative to its earlier share. These are different quantities. The [World Bank renewable indicator](https://data.worldbank.org/indicator/EG.FEC.RNEW.ZS) measures the share of total final energy consumption. It does not measure electricity generation or emissions. [GDP](https://data.worldbank.org/indicator/NY.GDP.MKTP.KD) keeps constant 2015 US dollars; population keeps people.
